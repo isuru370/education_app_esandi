@@ -1,0 +1,13 @@
+import 'package:bloc/bloc.dart';
+import 'package:equatable/equatable.dart';
+
+part 'exam_paper_event.dart';
+part 'exam_paper_state.dart';
+
+class ExamPaperBloc extends Bloc<ExamPaperEvent, ExamPaperState> {
+  ExamPaperBloc() : super(ExamPaperInitial()) {
+    on<ExamPaperEvent>((event, emit) {
+      // TODO: implement event handler
+    });
+  }
+}

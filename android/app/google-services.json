@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "46828243179",
+    "project_id": "rank-rise-60e6d",
+    "storage_bucket": "rank-rise-60e6d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:46828243179:android:7095e51cfc9d4cdf8a56ae",
+        "android_client_info": {
+          "package_name": "com.nexorait.rank_rise_app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "46828243179-nk5b2pu1ub9plagrmr09ih4ct2cuvm3v.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.nexorait.rank_rise_app",
+            "certificate_hash": "3319cd8b063792947fb9a934f1b1281560cf253f"
+          }
+        },
+        {
+          "client_id": "46828243179-t362vi3vep0cc9tbvusog18lpnsee9va.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD8K6xz-gaPSZtIMcBDoyrMyPhsYQoYUSQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "46828243179-t362vi3vep0cc9tbvusog18lpnsee9va.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "46828243179-mrarheatthluu2jdq9p9r9sultsnsvmi.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.educationApp"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
