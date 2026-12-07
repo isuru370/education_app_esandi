@@ -170,11 +170,11 @@ class _AdminAddBookPageState extends State<AdminAddBookPage> {
 
       _showMessage('Failed to add book.', isError: true);
     } finally {
-      if (!mounted) return;
-
-      setState(() {
-        _isSaving = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
     }
   }
 
@@ -255,7 +255,7 @@ class _AdminAddBookPageState extends State<AdminAddBookPage> {
             const SizedBox(height: 12),
 
             DropdownButtonFormField<String>(
-              value: BookSubjects.all.contains(_subjectController.text)
+              initialValue: BookSubjects.all.contains(_subjectController.text)
                   ? _subjectController.text
                   : null,
               isExpanded: true,

@@ -2,7 +2,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/constants/exam_categories.dart';
 import '../../../../core/error/error_messages.dart';
 import '../../../../core/routes/app_routes.dart';
 import '../../../../core/services/auth_session.dart';
@@ -34,7 +33,7 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
   List<ExamPaperModel> _allPapers = [];
   List<ExamPaperModel> _filteredPapers = [];
   bool _isLoading = true;
-  bool _isSearching = false;
+  final bool _isSearching = false;
 
   // ✅ Filter controllers
   final TextEditingController _searchController = TextEditingController();
@@ -628,7 +627,7 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
                     ? const BorderSide(color: Color(0xFF4F46E5), width: 1.5)
                     : null,
               );
-            }).toList(),
+            }),
           ],
         ),
       ],

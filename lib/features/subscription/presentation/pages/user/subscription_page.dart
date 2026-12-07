@@ -56,8 +56,9 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
             );
 
             // ✅ Reload user subscription after purchase
+            final bloc = context.read<SubscriptionBloc>();
             Future.delayed(const Duration(milliseconds: 500), () {
-              context.read<SubscriptionBloc>().add(LoadUserSubscription());
+              if (!bloc.isClosed) bloc.add(LoadUserSubscription());
             });
           }
 

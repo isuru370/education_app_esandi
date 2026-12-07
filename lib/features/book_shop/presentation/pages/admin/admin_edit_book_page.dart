@@ -199,11 +199,11 @@ class _AdminEditBookPageState
         isError: true,
       );
     } finally {
-      if (!mounted) return;
-
-      setState(() {
-        _isSaving = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
     }
   }
 
@@ -303,7 +303,7 @@ class _AdminEditBookPageState
             const SizedBox(height: 12),
 
             DropdownButtonFormField<String>(
-              value: BookSubjects.all.contains(_subjectController.text)
+              initialValue: BookSubjects.all.contains(_subjectController.text)
                   ? _subjectController.text
                   : null,
               isExpanded: true,
@@ -586,7 +586,7 @@ class _AdminEditBookPageState
               ? 'Visible in the book shop'
               : 'Hidden from the book shop',
         ),
-        activeColor:
+        activeThumbColor:
             const Color(
           0xFF4F46E5,
         ),

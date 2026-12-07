@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -137,9 +138,9 @@ class SubscriptionRemoteDatasourceImpl
       });
 
       // Log success
-      print('✅ Subscription verified successfully: ${result.data}');
+      debugPrint('✅ Subscription verified successfully: ${result.data}');
     } catch (e) {
-      print('❌ Subscription verification failed: $e');
+      debugPrint('❌ Subscription verification failed: $e');
       throw Exception('Failed to verify subscription: $e');
     }
   }
@@ -159,9 +160,9 @@ class SubscriptionRemoteDatasourceImpl
         'purchaseToken': uid, // Backend uses this to find latest subscription
       });
 
-      print('✅ Subscription status checked: ${result.data}');
+      debugPrint('✅ Subscription status checked: ${result.data}');
     } catch (e) {
-      print('❌ Subscription status check failed: $e');
+      debugPrint('❌ Subscription status check failed: $e');
       throw Exception('Failed to check subscription status: $e');
     }
   }
@@ -206,7 +207,7 @@ class SubscriptionRemoteDatasourceImpl
         updatedAt: DateTime.now(),
       );
     } catch (e) {
-      print('❌ Get user subscription status failed: $e');
+      debugPrint('❌ Get user subscription status failed: $e');
       return null;
     }
   }
@@ -246,7 +247,7 @@ class SubscriptionRemoteDatasourceImpl
 
     await batch.commit();
     
-    print('⚠️ DEPRECATED: saveSubscription() called. Use verifySubscription() instead.');
+    debugPrint('⚠️ DEPRECATED: saveSubscription() called. Use verifySubscription() instead.');
   }
 
   @override
@@ -266,7 +267,7 @@ class SubscriptionRemoteDatasourceImpl
       return null;
     }
 
-    print('⚠️ DEPRECATED: getSubscription() called. Use getUserSubscriptionStatus() instead.');
+    debugPrint('⚠️ DEPRECATED: getSubscription() called. Use getUserSubscriptionStatus() instead.');
     
     return SubscriptionModel.fromJson(doc.data()!);
   }
@@ -297,7 +298,7 @@ class SubscriptionRemoteDatasourceImpl
 
     await batch.commit();
     
-    print('⚠️ DEPRECATED: updateSubscription() called. Use verifySubscription() instead.');
+    debugPrint('⚠️ DEPRECATED: updateSubscription() called. Use verifySubscription() instead.');
   }
 
   @override
@@ -324,6 +325,6 @@ class SubscriptionRemoteDatasourceImpl
 
     await batch.commit();
     
-    print('⚠️ DEPRECATED: deleteSubscription() called. Use verifySubscription() instead.');
+    debugPrint('⚠️ DEPRECATED: deleteSubscription() called. Use verifySubscription() instead.');
   }
 }

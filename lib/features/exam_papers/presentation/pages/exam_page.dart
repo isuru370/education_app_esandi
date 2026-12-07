@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show FontFeature;
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -279,10 +278,8 @@ class _ExamPageState extends State<ExamPage> {
           return AlertDialog(
             title: const Text('Submit Exam?'),
             content: Text(
-              (unanswered > 0
-                      ? 'You have $unanswered unanswered question(s). '
-                      : '') +
-                  'You will not be able to change your answers after submission.',
+              '${unanswered > 0 ? 'You have $unanswered unanswered question(s). ' : ''}'
+              'You will not be able to change your answers after submission.',
             ),
             actions: [
               TextButton(

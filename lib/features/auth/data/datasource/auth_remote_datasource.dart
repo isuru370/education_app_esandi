@@ -172,11 +172,12 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
 
   @override
   Future<bool> isEmailVerified() async {
-    var user = firebaseAuth.currentUser;
-    if (user == null) {
+    final cachedUser = firebaseAuth.currentUser;
+    if (cachedUser == null) {
       debugPrint('📧 [isEmailVerified] No user logged in');
       return false;
     }
+    User user = cachedUser;
 
     // The cached user never changes after the link is clicked in the email,
     // so reload it from Firebase first (C5).
@@ -422,7 +423,7 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
       bool isPremium = data["isPremium"] as bool? ?? false;
       
       // If subscription exists and is active, ensure isPremium is true
-      if (!subscriptionDoc.docs.isEmpty) {
+      if (subscriptionDoc.docs.isNotEmpty) {
         isPremium = true;
       }
 
