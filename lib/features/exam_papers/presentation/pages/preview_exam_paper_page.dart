@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../core/error/error_messages.dart';
 import '../../data/datasources/exam_paper_remote_datasource.dart';
 import '../../data/model/exam_paper_model.dart';
 import '../../data/model/exam_question_model.dart';
@@ -11,6 +12,8 @@ class ExamQuestionsPreviewPage extends StatefulWidget {
   final String grade;
   final int year;
   final int durationMinutes;
+  final String category;
+  final bool isPremium;
   final String fileName;
   final List<ExamQuestionModel> questions;
 
@@ -21,6 +24,8 @@ class ExamQuestionsPreviewPage extends StatefulWidget {
     required this.grade,
     required this.year,
     required this.durationMinutes,
+    required this.category,
+    required this.isPremium,
     required this.fileName,
     required this.questions,
   });
@@ -63,6 +68,8 @@ class _ExamQuestionsPreviewPageState extends State<ExamQuestionsPreviewPage> {
         createdBy: user.uid,
         status: 'published',
         createdAt: DateTime.now(),
+        category: widget.category,
+        isPremium: widget.isPremium,
       );
 
       await _datasource.uploadExamPaper(
@@ -135,7 +142,9 @@ class _ExamQuestionsPreviewPageState extends State<ExamQuestionsPreviewPage> {
         _isUploading = false;
       });
 
-      _showError('Failed to upload exam paper.\n$e');
+      _showError(
+        'Failed to upload exam paper. ${friendlyErrorMessage(e)}',
+      );
     }
   }
 
@@ -210,7 +219,7 @@ class _ExamQuestionsPreviewPageState extends State<ExamQuestionsPreviewPage> {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF4F46E5).withOpacity(0.1),
+                    color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
@@ -247,7 +256,7 @@ class _ExamQuestionsPreviewPageState extends State<ExamQuestionsPreviewPage> {
                 color: Colors.white,
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
+                    color: Colors.black.withValues(alpha: 0.05),
                     blurRadius: 10,
                     offset: const Offset(0, -4),
                   ),
@@ -355,7 +364,7 @@ class _PaperSummary extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF4F46E5).withOpacity(0.1),
+                  color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Icon(
@@ -469,9 +478,9 @@ class _InfoChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withOpacity(0.2)),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -513,7 +522,7 @@ class _QuestionCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.grey.withOpacity(0.06),
+            color: Colors.grey.withValues(alpha: 0.06),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -526,7 +535,7 @@ class _QuestionCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: const Color(0xFF4F46E5).withOpacity(0.05),
+              color: const Color(0xFF4F46E5).withValues(alpha: 0.05),
               borderRadius: const BorderRadius.only(
                 topLeft: Radius.circular(16),
                 topRight: Radius.circular(16),
@@ -630,7 +639,7 @@ class _Option extends StatelessWidget {
           color: correct ? const Color(0xFF059669) : Colors.grey.shade200,
           width: correct ? 1.5 : 1,
         ),
-        color: correct ? const Color(0xFF059669).withOpacity(0.05) : null,
+        color: correct ? const Color(0xFF059669).withValues(alpha: 0.05) : null,
       ),
       child: Row(
         children: [

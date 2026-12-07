@@ -102,16 +102,13 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
             }
           }
 
-          // ✅ Handle failure
-          if (state is SubscriptionFailure) {
+          if (state is SubscriptionInfo) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(state.message),
-                backgroundColor: Colors.red,
-                duration: const Duration(seconds: 4),
-              ),
+              SnackBar(content: Text(state.message)),
             );
           }
+
+          // Failures are shown as a banner on the page (H2).
         },
         builder: (context, state) {
           // ✅ Show loading state
@@ -150,71 +147,18 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
             );
           }
 
-          // ✅ Show user subscription status
-          if (state is SubscriptionUserLoaded) {
-            return _buildSubscriptionList(context, state);
-          }
-
-          // ✅ Show no subscription state
-          if (state is SubscriptionNoSubscription) {
-            return _buildSubscriptionList(context, state);
-          }
-
-          // ✅ Show loaded subscriptions
-          if (state is SubscriptionLoaded) {
-            return _buildSubscriptionList(context, state);
-          }
-
-          // ✅ Show failure state
-          if (state is SubscriptionFailure) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.error_outline, size: 64, color: Colors.red[300]),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Error: ${state.message}',
-                    style: const TextStyle(fontSize: 16, color: Colors.red),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 24),
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      context.read<SubscriptionBloc>().add(LoadSubscriptions());
-                      context.read<SubscriptionBloc>().add(
-                        LoadUserSubscription(),
-                      );
-                    },
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Retry'),
-                  ),
-                ],
-              ),
-            );
-          }
-
-          // ✅ Initial state
-          return const Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.shopping_cart_outlined,
-                  size: 64,
-                  color: Colors.grey,
-                ),
-                SizedBox(height: 16),
-                Text(
-                  'No subscription data available',
-                  style: TextStyle(fontSize: 16, color: Colors.grey),
-                ),
-                SizedBox(height: 8),
-                Text(
-                  'Pull down to refresh',
-                  style: TextStyle(fontSize: 14, color: Colors.grey),
-                ),
-              ],
+          // H2/M13: every other state shows the (scrollable) plans page.
+          // A failure is shown as a small banner with Retry – never a raw
+          // stack trace or an overflowing error screen.
+          final bloc = context.read<SubscriptionBloc>();
+          return RefreshIndicator(
+            onRefresh: () async {
+              bloc.add(LoadSubscriptions());
+              bloc.add(LoadUserSubscription());
+            },
+            child: _buildSubscriptionList(
+              context,
+              errorMessage: state is SubscriptionFailure ? state.message : null,
             ),
           );
         },
@@ -223,40 +167,63 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
   }
 
   // ✅ Build subscription list with user status
-  Widget _buildSubscriptionList(BuildContext context, dynamic state) {
-    List<ProductDetails> products = [];
-    bool isPremium = false;
-    String? expiryDate;
-    bool isAutoRenewing = false;
+  Widget _buildSubscriptionList(
+    BuildContext context, {
+    String? errorMessage,
+  }) {
+    final bloc = context.read<SubscriptionBloc>();
+    final List<ProductDetails> products = bloc.products;
+    final subscription = bloc.userSubscription;
 
-    // Extract data from state
-    if (state is SubscriptionLoaded) {
-      products = state.products;
-    } else if (state is SubscriptionUserLoaded) {
-      isPremium = state.subscription.isAutoRenewing;
-      expiryDate = state.subscription.expiryDate?.toIso8601String();
-      isAutoRenewing = state.subscription.isAutoRenewing;
-      // Get products from context
-      final blocState = context.read<SubscriptionBloc>().state;
-      if (blocState is SubscriptionLoaded) {
-        products = blocState.products;
-      }
-    } else if (state is SubscriptionNoSubscription) {
-      final blocState = context.read<SubscriptionBloc>().state;
-      if (blocState is SubscriptionLoaded) {
-        products = blocState.products;
-      }
-    }
+    final expiry = subscription?.expiryDate;
+    final bool isPremium =
+        subscription != null &&
+        (expiry == null
+            ? subscription.isAutoRenewing
+            : expiry.isAfter(DateTime.now()));
+    final String? expiryDate = expiry?.toIso8601String();
+    final bool isAutoRenewing = subscription?.isAutoRenewing ?? false;
 
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(20),
       children: [
+        if (errorMessage != null)
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.red.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.red.shade100),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.error_outline, color: Colors.red.shade400),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    errorMessage,
+                    style: TextStyle(color: Colors.red.shade700),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    bloc.add(LoadSubscriptions());
+                    bloc.add(LoadUserSubscription());
+                  },
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+
         // ✅ User status header
         if (isPremium)
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.green.withOpacity(0.1),
+              color: Colors.green.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: Colors.green),
             ),
@@ -315,12 +282,14 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
             (product) => _subscriptionCard(product, isPremium: isPremium),
           )
         else
-          const Center(
+          Center(
             child: Padding(
-              padding: EdgeInsets.all(32.0),
+              padding: const EdgeInsets.all(32.0),
               child: Text(
-                'No subscription plans available',
-                style: TextStyle(fontSize: 16, color: Colors.grey),
+                // M13: say WHY there are no plans.
+                bloc.productsError ?? 'No subscription plans available',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 16, color: Colors.grey),
               ),
             ),
           ),
@@ -370,7 +339,7 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.green.withOpacity(0.1),
+                  color: Colors.green.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: Colors.green),
                 ),

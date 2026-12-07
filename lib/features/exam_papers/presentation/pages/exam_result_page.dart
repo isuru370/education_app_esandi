@@ -107,7 +107,7 @@ class ExamResultPage extends StatelessWidget {
             shape: BoxShape.circle,
             boxShadow: [
               BoxShadow(
-                color: performance.color.withOpacity(0.3),
+                color: performance.color.withValues(alpha: 0.3),
                 blurRadius: 30,
                 spreadRadius: 5,
               ),
@@ -160,14 +160,14 @@ class ExamResultPage extends StatelessWidget {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [
-            performance.color.withOpacity(0.1),
-            performance.color.withOpacity(0.05),
+            performance.color.withValues(alpha: 0.1),
+            performance.color.withValues(alpha: 0.05),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: performance.color.withOpacity(0.2), width: 1),
+        border: Border.all(color: performance.color.withValues(alpha: 0.2), width: 1),
       ),
       child: Row(
         children: [
@@ -210,7 +210,7 @@ class ExamResultPage extends StatelessWidget {
                 title: 'Correct',
                 value: correctAnswers.toString(),
                 color: const Color(0xFF16A34A),
-                bgColor: const Color(0xFF16A34A).withOpacity(0.1),
+                bgColor: const Color(0xFF16A34A).withValues(alpha: 0.1),
               ),
             ),
             const SizedBox(width: 12),
@@ -220,7 +220,7 @@ class ExamResultPage extends StatelessWidget {
                 title: 'Wrong',
                 value: wrongAnswers.toString(),
                 color: const Color(0xFFDC2626),
-                bgColor: const Color(0xFFDC2626).withOpacity(0.1),
+                bgColor: const Color(0xFFDC2626).withValues(alpha: 0.1),
               ),
             ),
           ],
@@ -244,7 +244,7 @@ class ExamResultPage extends StatelessWidget {
                 title: 'Total Questions',
                 value: totalQuestions.toString(),
                 color: const Color(0xFF4F46E5),
-                bgColor: const Color(0xFF4F46E5).withOpacity(0.1),
+                bgColor: const Color(0xFF4F46E5).withValues(alpha: 0.1),
               ),
             ),
           ],
@@ -457,7 +457,7 @@ class _StatCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),

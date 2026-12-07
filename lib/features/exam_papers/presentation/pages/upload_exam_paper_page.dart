@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/constants/exam_categories.dart';
 import '../../data/datasources/exam_csv_datasource.dart';
 import '../../data/datasources/exam_csv_file_picker.dart';
 import '../../data/model/exam_question_model.dart';
@@ -24,6 +25,8 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
 
   String? _selectedSubject;
   String? _selectedGrade;
+  String _selectedCategory = ExamCategories.pastPapers;
+  bool _isPremiumPaper = false;
 
   ExamCsvFile? _selectedFile;
   List<ExamQuestionModel> _questions = [];
@@ -100,7 +103,11 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
         _questions = [];
       });
 
-      _showError(e.toString().replaceFirst('FormatException: ', ''));
+      _showError(
+        e is FormatException
+            ? e.message
+            : 'Could not read the CSV file. Please check the format.',
+      );
     }
   }
 
@@ -128,6 +135,9 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
           grade: _selectedGrade!,
           year: _selectedYear!,
           durationMinutes: int.parse(_durationController.text.trim()),
+          category: _selectedCategory,
+          isPremium: _isPremiumPaper ||
+              ExamCategories.isPremiumCategory(_selectedCategory),
           fileName: _selectedFile!.name,
           questions: _questions,
         ),
@@ -176,6 +186,9 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
       body: SafeArea(
         child: Form(
           key: _formKey,
+          // M7: re-validate a field as soon as the user changes it, so old
+          // errors disappear once the field is filled.
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: Column(
@@ -255,6 +268,47 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
 
                 const SizedBox(height: 16),
 
+                // Category (H6) – same list the dashboard / papers page use.
+                _buildDropdownField<String>(
+                  value: _selectedCategory,
+                  label: 'Category',
+                  items: ExamCategories.all,
+                  icon: Icons.category_rounded,
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() {
+                      _selectedCategory = value;
+                    });
+                  },
+                  validator: (value) =>
+                      value == null ? 'Please select category' : null,
+                ),
+                if (ExamCategories.isPremiumCategory(_selectedCategory))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, left: 4),
+                    child: Text(
+                      'Papers in this category are premium only.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                  )
+                else
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _isPremiumPaper,
+                    onChanged: (value) {
+                      setState(() => _isPremiumPaper = value);
+                    },
+                    title: const Text('Premium only'),
+                    subtitle: const Text(
+                      'Free users will see this paper locked',
+                    ),
+                  ),
+
+                const SizedBox(height: 16),
+
                 // ✅ Year & Duration Row - FIXED with Expanded
                 Row(
                   children: [
@@ -322,7 +376,7 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
                           });
                         },
                         backgroundColor: Colors.grey.shade100,
-                        selectedColor: const Color(0xFF4F46E5).withOpacity(0.1),
+                        selectedColor: const Color(0xFF4F46E5).withValues(alpha: 0.1),
                         checkmarkColor: const Color(0xFF4F46E5),
                         labelStyle: TextStyle(
                           color: isSelected
@@ -365,7 +419,7 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
                       color: _selectedFile != null
-                          ? const Color(0xFF059669).withOpacity(0.05)
+                          ? const Color(0xFF059669).withValues(alpha: 0.05)
                           : Colors.white,
                       border: Border.all(
                         color: _selectedFile != null
@@ -376,7 +430,7 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
                       borderRadius: BorderRadius.circular(16),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.grey.withOpacity(0.05),
+                          color: Colors.grey.withValues(alpha: 0.05),
                           blurRadius: 8,
                           offset: const Offset(0, 2),
                         ),
@@ -437,7 +491,7 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
                                 decoration: BoxDecoration(
                                   color: const Color(
                                     0xFF059669,
-                                  ).withOpacity(0.1),
+                                  ).withValues(alpha: 0.1),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: const Icon(
@@ -508,7 +562,8 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Format: question, option_a, option_b, option_c, option_d, correct_answer',
+                          // H12: matches what the parser accepts.
+                          ExamCsvDatasource.formatHint,
                           style: TextStyle(
                             fontSize: 12,
                             color: Colors.grey.shade500,
@@ -579,7 +634,7 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: const Color(0xFF4F46E5).withOpacity(0.1),
+                color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(icon, color: const Color(0xFF4F46E5), size: 22),

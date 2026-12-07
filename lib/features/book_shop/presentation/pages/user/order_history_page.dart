@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../data/datasources/order_remote_datasource.dart';
 import '../../../data/model/order_model.dart';
+import '../../../../../core/error/error_messages.dart';
 
 class OrderHistoryPage extends StatefulWidget {
   const OrderHistoryPage({super.key});
@@ -75,15 +76,7 @@ class _OrderHistoryPageState
     }
   }
 
-  String _cleanError(Object error) {
-    final message = error.toString();
-
-    if (message.startsWith('Exception: ')) {
-      return message.substring(11);
-    }
-
-    return message;
-  }
+  String _cleanError(Object error) => friendlyErrorMessage(error);
 
   // ============================================================
   // BUILD
@@ -309,7 +302,7 @@ class _OrderCard extends StatelessWidget {
           boxShadow: [
             BoxShadow(
               color:
-                  Colors.black.withOpacity(0.03),
+                  Colors.black.withValues(alpha: 0.03),
               blurRadius: 8,
               offset: const Offset(0, 2),
             ),
@@ -345,7 +338,7 @@ class _OrderCard extends StatelessWidget {
 
                       Text(
                         _shortOrderId(
-                          order.id,
+                          order.displayNumber,
                         ),
                         style: const TextStyle(
                           fontWeight:
@@ -406,7 +399,7 @@ class _OrderCard extends StatelessWidget {
                 const SizedBox(width: 5),
 
                 Text(
-                  'Payment: ${_formatStatus(order.paymentStatus)}',
+                  'Payment: ${order.paymentMethodLabel} • ${_formatStatus(order.paymentStatus)}',
                   style: TextStyle(
                     fontSize: 12,
                     color:
@@ -468,7 +461,7 @@ class _StatusBadge extends StatelessWidget {
         vertical: 5,
       ),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius:
             BorderRadius.circular(8),
       ),
@@ -594,7 +587,7 @@ class _OrderDetailsSheet
               const SizedBox(height: 6),
 
               Text(
-                'Order ID: ${order.id}',
+                'Order: ${order.displayNumber}',
                 style: TextStyle(
                   fontSize: 11,
                   color:

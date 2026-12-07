@@ -82,12 +82,12 @@ class _LoginPageState extends State<LoginPage> {
           width: double.infinity,
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.86),
+            color: Colors.white.withValues(alpha: 0.86),
             borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: Colors.white.withOpacity(0.4)),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.4)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.08),
+                color: Colors.black.withValues(alpha: 0.08),
                 blurRadius: 30,
                 offset: const Offset(0, 18),
               ),
@@ -112,22 +112,10 @@ class _LoginPageState extends State<LoginPage> {
         ),
         child: SafeArea(
           child: BlocConsumer<AuthBloc, AuthState>(
+            // Only react while Login is the visible page (Forgot Password is
+            // pushed on top of it and handles its own states – C6).
+            listenWhen: (_, __) => ModalRoute.of(context)?.isCurrent ?? true,
             listener: (context, state) {
-              if (state is AuthBlocSuccess) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(state.message),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-
-                if (state.isEmailVerified) {
-                  context.go(AppRoutes.dashboard);
-                } else {
-                  context.go(AppRoutes.emailVerification);
-                }
-              }
-
               if (state is AuthBlocFailure) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
@@ -171,7 +159,7 @@ class _LoginPageState extends State<LoginPage> {
                               BoxShadow(
                                 color: const Color(
                                   0xFF2563EB,
-                                ).withOpacity(0.22),
+                                ).withValues(alpha: 0.22),
                                 blurRadius: 22,
                                 offset: const Offset(0, 12),
                               ),
@@ -319,7 +307,7 @@ class _LoginPageState extends State<LoginPage> {
                                         BoxShadow(
                                           color: const Color(
                                             0xFF2563EB,
-                                          ).withOpacity(0.25),
+                                          ).withValues(alpha: 0.25),
                                           blurRadius: 18,
                                           offset: const Offset(0, 10),
                                         ),
@@ -453,7 +441,7 @@ class _LoginPageState extends State<LoginPage> {
                                     ),
                                     TextButton(
                                       onPressed: () {
-                                        context.go(AppRoutes.register);
+                                        context.push(AppRoutes.register);
                                       },
                                       child: const Text(
                                         'Register',

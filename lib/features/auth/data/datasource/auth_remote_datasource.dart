@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../../../../core/error/error_messages.dart';
 import '../model/auth_user_model.dart';
 import '../model/register_user_model.dart';
 
@@ -48,7 +49,7 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
 
       if (firebaseUser == null) {
         debugPrint('❌ [registerUser] User creation failed - user is null');
-        throw Exception("User creation failed");
+        throw AppException("User creation failed");
       }
 
       debugPrint('✅ [registerUser] User created with UID: ${firebaseUser.uid}');
@@ -86,17 +87,18 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
       debugPrint('❌ [registerUser] FirebaseAuthException: ${e.code} - ${e.message}');
       switch (e.code) {
         case "email-already-in-use":
-          throw Exception("Email already exists");
+          throw AppException("Email already exists");
         case "weak-password":
-          throw Exception("Password is too weak (min 6 characters)");
+          throw AppException("Password is too weak. Use at least 8 characters with letters and numbers.");
         case "invalid-email":
-          throw Exception("Invalid email address");
+          throw AppException("Invalid email address");
         default:
-          throw Exception(e.message ?? "Registration failed");
+          throw AppException(friendlyErrorMessage(e, fallback: "Registration failed. Please try again."));
       }
     } catch (e) {
       debugPrint('❌ [registerUser] Unexpected error: $e');
-      throw Exception(e.toString());
+      if (e is AppException) rethrow;
+      throw AppException(friendlyErrorMessage(e));
     }
   }
 
@@ -114,18 +116,19 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
       debugPrint('❌ [loginUser] FirebaseAuthException: ${e.code} - ${e.message}');
       switch (e.code) {
         case "user-not-found":
-          throw Exception("No account found with this email");
+          throw AppException("No account found with this email");
         case "wrong-password":
         case "invalid-credential":
-          throw Exception("Invalid email or password");
+          throw AppException("Incorrect email or password.");
         case "invalid-email":
-          throw Exception("Invalid email address");
+          throw AppException("Invalid email address");
         default:
-          throw Exception(e.message ?? "Login failed");
+          throw AppException(friendlyErrorMessage(e, fallback: "Login failed. Please try again."));
       }
     } catch (e) {
       debugPrint('❌ [loginUser] Unexpected error: $e');
-      throw Exception(e.toString());
+      if (e is AppException) rethrow;
+      throw AppException(friendlyErrorMessage(e));
     }
   }
 
@@ -139,12 +142,13 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
     } on FirebaseAuthException catch (e) {
       debugPrint('❌ [sendPasswordResetEmail] FirebaseAuthException: ${e.code} - ${e.message}');
       if (e.code == "user-not-found") {
-        throw Exception("No account found with this email");
+        throw AppException("No account found with this email");
       }
-      throw Exception(e.message ?? "Failed to send reset email");
+      throw AppException(friendlyErrorMessage(e, fallback: "Could not send the reset email. Please try again."));
     } catch (e) {
       debugPrint('❌ [sendPasswordResetEmail] Unexpected error: $e');
-      throw Exception(e.toString());
+      if (e is AppException) rethrow;
+      throw AppException(friendlyErrorMessage(e));
     }
   }
 
@@ -155,7 +159,7 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
     final user = firebaseAuth.currentUser;
     if (user == null) {
       debugPrint('❌ [sendEmailVerification] No user logged in');
-      throw Exception("No user logged in");
+      throw AppException("No user logged in");
     }
 
     if (!user.emailVerified) {
@@ -168,13 +172,30 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
 
   @override
   Future<bool> isEmailVerified() async {
-    final user = firebaseAuth.currentUser;
+    var user = firebaseAuth.currentUser;
     if (user == null) {
       debugPrint('📧 [isEmailVerified] No user logged in');
       return false;
     }
 
+    // The cached user never changes after the link is clicked in the email,
+    // so reload it from Firebase first (C5).
+    try {
+      await user.reload();
+      user = firebaseAuth.currentUser ?? user;
+    } catch (e) {
+      debugPrint('⚠️ [isEmailVerified] reload failed: $e');
+    }
+
     final isVerified = user.emailVerified;
+    if (isVerified) {
+      // Keep the Firestore copy in sync (ignore failures).
+      firestore
+          .collection("users")
+          .doc(user.uid)
+          .set({"isEmailVerified": true}, SetOptions(merge: true))
+          .catchError((_) {});
+    }
     debugPrint('📧 [isEmailVerified] Email verified: $isVerified for: ${user.email}');
     return isVerified;
   }
@@ -195,7 +216,7 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
 
       if (googleUser == null) {
         debugPrint('❌ [signInWithGoogle] Sign-in canceled by user');
-        throw Exception("Google Sign-In was canceled");
+        throw AppException("Google Sign-In was canceled");
       }
 
       debugPrint('✅ [signInWithGoogle] Google user: ${googleUser.email}');
@@ -213,7 +234,7 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
 
       if (user == null) {
         debugPrint('❌ [signInWithGoogle] Firebase user is null');
-        throw Exception("Google Sign-In failed.");
+        throw AppException("Google Sign-In failed.");
       }
 
       debugPrint('✅ [signInWithGoogle] Firebase user: ${user.uid} - ${user.email}');
@@ -247,21 +268,22 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
       debugPrint('❌ [signInWithGoogle] FirebaseAuthException: ${e.code} - ${e.message}');
 
       if (e.code == 'account-exists-with-different-credential') {
-        throw Exception("An account already exists with the same email but different sign-in method.");
+        throw AppException("An account already exists with the same email but different sign-in method.");
       } else {
-        throw Exception(e.message ?? "Google Sign-In failed.");
+        throw AppException(friendlyErrorMessage(e, fallback: "Google Sign-In failed. Please try again."));
       }
     } catch (e) {
       debugPrint('❌ [signInWithGoogle] Unexpected error: $e');
+      if (e is AppException && !e.message.contains('canceled')) rethrow;
 
       if (e.toString().contains('canceled')) {
-        throw Exception("Google Sign-In was canceled. Please try again.");
+        throw AppException("Google Sign-In was canceled. Please try again.");
       } else if (e.toString().contains('network')) {
-        throw Exception("No internet connection. Please check your network.");
+        throw AppException("No internet connection. Please check your network.");
       } else if (e.toString().contains('channel-error')) {
-        throw Exception("Google Sign-In initialization failed. Please restart the app.");
+        throw AppException("Google Sign-In initialization failed. Please restart the app.");
       } else {
-        throw Exception("An unexpected error occurred. Please try again.");
+        throw AppException("An unexpected error occurred. Please try again.");
       }
     }
   }
@@ -282,7 +304,8 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
       }
     } catch (e) {
       debugPrint('❌ [signOut] Unexpected error: $e');
-      throw Exception(e.toString());
+      if (e is AppException) rethrow;
+      throw AppException(friendlyErrorMessage(e));
     }
   }
 
@@ -294,7 +317,7 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
 
     if (currentUser == null) {
       debugPrint('❌ [updateUserProfile] No logged in user');
-      throw Exception("No logged in user");
+      throw AppException("No logged in user");
     }
 
     try {
@@ -327,7 +350,8 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
       debugPrint('✅ [updateUserProfile] Profile update completed');
     } catch (e) {
       debugPrint('❌ [updateUserProfile] Error: $e');
-      throw Exception(e.toString());
+      if (e is AppException) rethrow;
+      throw AppException(friendlyErrorMessage(e));
     }
   }
 
@@ -367,7 +391,8 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
       );
     } catch (e) {
       debugPrint('❌ [getUserProfile] Error: $e');
-      throw Exception(e.toString());
+      if (e is AppException) rethrow;
+      throw AppException(friendlyErrorMessage(e));
     }
   }
 
@@ -424,7 +449,8 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
       );
     } catch (e) {
       debugPrint('❌ [getUserWithPremiumStatus] Error: $e');
-      throw Exception(e.toString());
+      if (e is AppException) rethrow;
+      throw AppException(friendlyErrorMessage(e));
     }
   }
 

@@ -2,61 +2,99 @@ import 'package:flutter/material.dart';
 
 import '../../data/model/book_model.dart';
 
+/// Book tile in the shop grid.
+///
+/// L4: the cover fills the free space (no empty gap at the bottom), shows a
+/// placeholder when there is no cover or it fails to load, the lone star
+/// without a rating is gone, and the price uses the same "Rs." format as
+/// the rest of the app.
 class BookCard extends StatelessWidget {
   final BookModel book;
   final VoidCallback onTap;
 
   const BookCard({super.key, required this.book, required this.onTap});
 
+  Widget _placeholder() {
+    return Container(
+      color: const Color(0xFF4F46E5).withValues(alpha: 0.08),
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.menu_book_rounded,
+        size: 40,
+        color: const Color(0xFF4F46E5).withValues(alpha: 0.4),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final imageUrl = book.imageUrl;
+    final hasImage = imageUrl != null && imageUrl.trim().isNotEmpty;
+    final outOfStock = book.stock <= 0;
+
     return GestureDetector(
       onTap: onTap,
       child: Container(
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: Colors.grey.withOpacity(0.08),
+              color: Colors.grey.withValues(alpha: 0.08),
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),
           ],
         ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // ✅ Fixed height image container
-            Container(
-              height: 120,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: const Color(0xFF4F46E5).withOpacity(0.08),
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(16),
-                ),
-                image: book.imageUrl != null
-                    ? DecorationImage(
-                        image: NetworkImage(book.imageUrl!),
-                        fit: BoxFit.cover,
-                      )
-                    : null,
-              ),
-              child: book.imageUrl == null
-                  ? Center(
-                      child: Icon(
-                        Icons.book,
-                        size: 40,
-                        color: const Color(0xFF4F46E5).withOpacity(0.4),
-                      ),
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (hasImage)
+                    Image.network(
+                      imageUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => _placeholder(),
+                      loadingBuilder: (context, child, progress) =>
+                          progress == null ? child : _placeholder(),
                     )
-                  : null,
+                  else
+                    _placeholder(),
+                  if (outOfStock)
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.red,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Text(
+                          'Out of stock',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
             Padding(
               padding: const EdgeInsets.all(10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     book.title,
@@ -90,39 +128,24 @@ class BookCard extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      const Icon(Icons.star, size: 14, color: Colors.amber),
-                      const SizedBox(width: 4),
-                      // Text(
-                      //   book.rating?.toStringAsFixed(1) ?? '4.5',
-                      //   style: TextStyle(
-                      //     fontSize: 12,
-                      //     fontWeight: FontWeight.w600,
-                      //     color: Colors.grey.shade700,
-                      //   ),
-                      // ),
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF4F46E5).withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'LKR ${book.price?.toStringAsFixed(0) ?? '0'}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF4F46E5),
-                          ),
-                        ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Rs. ${book.price.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF4F46E5),
                       ),
-                    ],
+                    ),
                   ),
                 ],
               ),

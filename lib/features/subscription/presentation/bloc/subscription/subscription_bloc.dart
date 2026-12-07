@@ -4,6 +4,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 
+import '../../../../../core/error/error_messages.dart';
 import '../../../data/model/subscription_model.dart';
 import '../../../domain/usecase/check_subscription_status_usecase.dart';
 import '../../../domain/usecase/get_subscriptions_usecase.dart';
@@ -24,6 +25,18 @@ class SubscriptionBloc extends Bloc<SubscriptionEvent, SubscriptionState> {
   final GetUserSubscriptionStatusUseCase getUserSubscriptionStatusUseCase;
 
   late final StreamSubscription<List<PurchaseDetails>> _purchaseSubscription;
+
+  /// M13: the last loaded Play products / user subscription are cached here.
+  /// Before, loading the user status replaced the SubscriptionLoaded state,
+  /// so the page always showed "No subscription plans available".
+  List<ProductDetails> products = const [];
+
+  /// Why [products] is empty (shown on the page), or null.
+  String? productsError;
+
+  SubscriptionModel? userSubscription;
+
+  bool _awaitingRestore = false;
 
   SubscriptionBloc({
     required this.getSubscriptionsUseCase,
@@ -56,11 +69,13 @@ class SubscriptionBloc extends Bloc<SubscriptionEvent, SubscriptionState> {
     emit(SubscriptionLoading());
 
     try {
-      final products = await getSubscriptionsUseCase();
-      emit(SubscriptionLoaded(products: products));
+      products = await getSubscriptionsUseCase();
+      productsError = null;
     } catch (e) {
-      emit(SubscriptionFailure(e.toString()));
+      products = const [];
+      productsError = _productsErrorMessage(e);
     }
+    emit(SubscriptionLoaded(products: products));
   }
 
   Future<void> _buySubscription(
@@ -70,7 +85,11 @@ class SubscriptionBloc extends Bloc<SubscriptionEvent, SubscriptionState> {
     try {
       await purchaseSubscriptionUseCase(event.product);
     } catch (e) {
-      emit(SubscriptionFailure(e.toString()));
+      emit(
+        SubscriptionFailure(
+          friendlyErrorMessage(e, fallback: 'Could not start the purchase.'),
+        ),
+      );
     }
   }
 
@@ -78,10 +97,28 @@ class SubscriptionBloc extends Bloc<SubscriptionEvent, SubscriptionState> {
     RestorePurchases event,
     Emitter<SubscriptionState> emit,
   ) async {
+    _awaitingRestore = true;
+    emit(SubscriptionLoading());
     try {
       await restoreSubscriptionUseCase();
+      // M13: Play only calls back when something was restored. If nothing
+      // arrives, tell the user instead of doing nothing.
+      await Future<void>.delayed(const Duration(seconds: 4));
+      if (_awaitingRestore && !isClosed) {
+        _awaitingRestore = false;
+        emit(
+          const SubscriptionInfo(
+            'No previous purchase was found for this Google account.',
+          ),
+        );
+      }
     } catch (e) {
-      emit(SubscriptionFailure(e.toString()));
+      _awaitingRestore = false;
+      emit(
+        SubscriptionFailure(
+          friendlyErrorMessage(e, fallback: 'Could not restore purchases.'),
+        ),
+      );
     }
   }
 
@@ -89,6 +126,7 @@ class SubscriptionBloc extends Bloc<SubscriptionEvent, SubscriptionState> {
     PurchaseUpdated event,
     Emitter<SubscriptionState> emit,
   ) async {
+    if (event.purchases.isNotEmpty) _awaitingRestore = false;
     for (final purchase in event.purchases) {
       switch (purchase.status) {
         case PurchaseStatus.pending:
@@ -128,7 +166,7 @@ class SubscriptionBloc extends Bloc<SubscriptionEvent, SubscriptionState> {
           break;
 
         case PurchaseStatus.error:
-          emit(SubscriptionFailure(purchase.error?.message ?? "Purchase failed"));
+          emit(const SubscriptionFailure("The purchase failed. Please try again."));
           break;
 
         case PurchaseStatus.canceled:
@@ -158,7 +196,12 @@ class SubscriptionBloc extends Bloc<SubscriptionEvent, SubscriptionState> {
       // After successful verification, get user subscription status
       add(LoadUserSubscription());
     } catch (e) {
-      emit(SubscriptionFailure('Failed to verify purchase: $e'));
+      emit(
+        SubscriptionFailure(
+          'We could not verify your purchase yet. '
+          '${friendlyErrorMessage(e)} Use "Check Subscription Status" later.',
+        ),
+      );
     }
   }
 
@@ -174,7 +217,11 @@ class SubscriptionBloc extends Bloc<SubscriptionEvent, SubscriptionState> {
       // After checking, load updated status
       add(LoadUserSubscription());
     } catch (e) {
-      emit(SubscriptionFailure('Failed to check subscription status: $e'));
+      emit(
+        SubscriptionFailure(
+          'Could not check your subscription. ${friendlyErrorMessage(e)}',
+        ),
+      );
     }
   }
 
@@ -185,15 +232,32 @@ class SubscriptionBloc extends Bloc<SubscriptionEvent, SubscriptionState> {
   ) async {
     try {
       final subscription = await getUserSubscriptionStatusUseCase();
-      
+      userSubscription = subscription;
+
       if (subscription != null) {
         emit(SubscriptionUserLoaded(subscription));
       } else {
         emit(const SubscriptionNoSubscription());
       }
     } catch (e) {
-      emit(SubscriptionFailure('Failed to load subscription: $e'));
+      emit(
+        SubscriptionFailure(
+          'Could not load your subscription. ${friendlyErrorMessage(e)}',
+        ),
+      );
     }
+  }
+
+  String _productsErrorMessage(Object e) {
+    final text = e.toString().toLowerCase();
+    if (text.contains('unavailable')) {
+      return 'Google Play Billing is not available on this device.';
+    }
+    if (text.contains('no subscriptions')) {
+      return 'No plans were returned by Google Play. Plans only appear when '
+          'the app is installed from Google Play (e.g. internal testing).';
+    }
+    return 'Could not load plans from Google Play. ${friendlyErrorMessage(e)}';
   }
 
   @override

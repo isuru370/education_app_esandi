@@ -96,6 +96,26 @@ class ExamAttemptRemoteDatasource {
         });
   }
 
+  /// Loads every saved answer of an attempt in ONE query
+  /// (questionId -> selected answer). Used to avoid a Firestore round trip
+  /// on every Next / Previous (M14).
+  Future<Map<String, String>> getAllAnswers(String attemptId) async {
+    final snapshot = await _firestore
+        .collection('exam_attempts')
+        .doc(attemptId)
+        .collection('answers')
+        .get();
+
+    final answers = <String, String>{};
+    for (final doc in snapshot.docs) {
+      final value = doc.data()['selectedAnswer'];
+      if (value is String && value.isNotEmpty) {
+        answers[doc.id] = value;
+      }
+    }
+    return answers;
+  }
+
   Future<String?> getSavedAnswer({
     required String attemptId,
     required String questionId,
@@ -210,6 +230,28 @@ class ExamAttemptRemoteDatasource {
     return snapshot.docs.map((doc) {
       return ExamAttemptModel.fromFirestore(doc.id, doc.data());
     }).toList();
+  }
+
+  /// M6: real average percentage of all the user's results
+  /// (null when the user has no results yet).
+  Future<double?> getUserAveragePercentage(String userId) async {
+    final snapshot = await _firestore
+        .collection('exam_results')
+        .where('userId', isEqualTo: userId)
+        .get();
+
+    if (snapshot.docs.isEmpty) return null;
+
+    double total = 0;
+    int count = 0;
+    for (final doc in snapshot.docs) {
+      final value = doc.data()['percentage'];
+      if (value is num) {
+        total += value.toDouble();
+        count++;
+      }
+    }
+    return count == 0 ? null : total / count;
   }
 
   Future<List<ExamAttemptModel>> getUserActiveAttempts(String userId) async {

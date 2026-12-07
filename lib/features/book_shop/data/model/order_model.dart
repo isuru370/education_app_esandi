@@ -13,6 +13,26 @@ class OrderModel {
   final String status;
   final String paymentStatus;
 
+  /// 'cod' (Cash on Delivery) or 'bank_transfer' – H9.
+  final String paymentMethod;
+
+  /// Short, friendly number shown to people (L6), e.g. RR-261207-4F2A.
+  final String? orderNumber;
+
+  String get displayNumber =>
+      orderNumber ??
+      'RR-${id.length > 6 ? id.substring(0, 6).toUpperCase() : id.toUpperCase()}';
+
+  String get paymentMethodLabel {
+    switch (paymentMethod) {
+      case 'bank_transfer':
+        return 'Bank Transfer';
+      case 'cod':
+      default:
+        return 'Cash on Delivery';
+    }
+  }
+
   final String customerName;
   final String customerPhone;
   final String deliveryAddress;
@@ -29,6 +49,8 @@ class OrderModel {
     required this.total,
     required this.status,
     required this.paymentStatus,
+    this.paymentMethod = 'cod',
+    this.orderNumber,
     required this.customerName,
     required this.customerPhone,
     required this.deliveryAddress,
@@ -60,6 +82,8 @@ class OrderModel {
       status: data['status'] ?? 'pending',
       paymentStatus:
           data['paymentStatus'] ?? 'pending',
+      paymentMethod: data['paymentMethod'] as String? ?? 'cod',
+      orderNumber: data['orderNumber'] as String?,
       customerName:
           data['customerName'] ?? '',
       customerPhone:
@@ -87,6 +111,8 @@ class OrderModel {
 
       'status': status,
       'paymentStatus': paymentStatus,
+      'paymentMethod': paymentMethod,
+      'orderNumber': orderNumber,
 
       'customerName': customerName,
       'customerPhone': customerPhone,

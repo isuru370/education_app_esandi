@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../../data/datasources/exam_attempt_remote_datasource.dart';
 import '../../data/datasources/exam_paper_remote_datasource.dart';
 import '../../data/model/exam_attempt_model.dart';
+import '../../data/model/exam_paper_model.dart';
+import '../pages/exam_page.dart';
 import '../pages/exam_result_page.dart';
 
 class ExamHistoryPage extends StatefulWidget {
@@ -21,6 +23,7 @@ class _ExamHistoryPageState extends State<ExamHistoryPage> {
 
   List<ExamAttemptModel> _attempts = [];
   Map<String, String> _paperTitles = {};
+  Map<String, ExamPaperModel> _papers = {};
 
   bool _isLoading = true;
   bool _isLoadingResults = false;
@@ -44,27 +47,43 @@ class _ExamHistoryPageState extends State<ExamHistoryPage> {
         return;
       }
 
-      // ✅ Load attempts
-      final attempts = await _attemptDatasource.getUserCompletedAttempts(
-        user.uid,
-      );
+      // M12: show in-progress attempts (with Continue) as well as
+      // completed ones. Both queries run in parallel.
+      final results = await Future.wait([
+        _attemptDatasource.getUserActiveAttempts(user.uid),
+        _attemptDatasource.getUserCompletedAttempts(user.uid),
+      ]);
+      final active = results[0]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      final completed = results[1]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      final attempts = [...active, ...completed];
 
-      // ✅ Load paper titles for each attempt
-      final titles = <String, String>{};
-      for (final attempt in attempts) {
+      // Load all papers at once (Firestore "whereIn" takes max 30 ids).
+      final paperIds = attempts.map((a) => a.paperId).toSet().toList();
+      final papers = <String, ExamPaperModel>{};
+      for (var i = 0; i < paperIds.length; i += 30) {
+        final chunk = paperIds.sublist(
+          i,
+          i + 30 > paperIds.length ? paperIds.length : i + 30,
+        );
         try {
-          final paper = await _paperDatasource.getPaperById(attempt.paperId);
-          titles[attempt.paperId] = paper.title;
+          for (final paper in await _paperDatasource.getPapersByIds(chunk)) {
+            papers[paper.id] = paper;
+          }
         } catch (e) {
-          titles[attempt.paperId] = 'Unknown Paper';
+          debugPrint('⚠️ Could not load some papers: $e');
         }
       }
+      final titles = <String, String>{
+        for (final id in paperIds) id: papers[id]?.title ?? 'Unknown Paper',
+      };
 
       if (!mounted) return;
 
       setState(() {
         _attempts = attempts;
         _paperTitles = titles;
+        _papers = papers;
+        _error = null;
         _isLoading = false;
       });
     } catch (e) {
@@ -190,10 +209,20 @@ class _ExamHistoryPageState extends State<ExamHistoryPage> {
           final attempt = _attempts[index];
           final paperTitle = _paperTitles[attempt.paperId] ?? 'Unknown Paper';
 
+          final paper = _papers[attempt.paperId];
+
           return _HistoryCard(
             attempt: attempt,
             paperTitle: paperTitle,
             onViewResult: () => _viewResult(attempt),
+            onContinue: paper == null
+                ? null
+                : () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => ExamPage(paper: paper)),
+                    ).then((_) => _loadHistory());
+                  },
           );
         },
       ),
@@ -208,12 +237,16 @@ class _HistoryCard extends StatelessWidget {
   final ExamAttemptModel attempt;
   final String paperTitle;
   final VoidCallback onViewResult;
+  final VoidCallback? onContinue;
 
   const _HistoryCard({
     required this.attempt,
     required this.paperTitle,
     required this.onViewResult,
+    this.onContinue,
   });
+
+  bool get _inProgress => attempt.status == 'in_progress';
 
   @override
   Widget build(BuildContext context) {
@@ -226,7 +259,7 @@ class _HistoryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.grey.withOpacity(0.06),
+            color: Colors.grey.withValues(alpha: 0.06),
             blurRadius: 10,
             offset: const Offset(0, 2),
           ),
@@ -289,24 +322,33 @@ class _HistoryCard extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF059669).withOpacity(0.1),
+                  color: (_inProgress
+                          ? const Color(0xFFD97706)
+                          : const Color(0xFF059669))
+                      .withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.check_circle_rounded,
+                      _inProgress
+                          ? Icons.timelapse_rounded
+                          : Icons.check_circle_rounded,
                       size: 12,
-                      color: Color(0xFF059669),
+                      color: _inProgress
+                          ? const Color(0xFFD97706)
+                          : const Color(0xFF059669),
                     ),
-                    SizedBox(width: 4),
+                    const SizedBox(width: 4),
                     Text(
-                      'Completed',
+                      _inProgress ? 'In Progress' : 'Completed',
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF059669),
+                        color: _inProgress
+                            ? const Color(0xFFD97706)
+                            : const Color(0xFF059669),
                       ),
                     ),
                   ],
@@ -328,20 +370,23 @@ class _HistoryCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: _HistoryInfo(
-                    title: 'Completed',
-                    value: _formatTime(attempt.startedAt),
+                    title: _inProgress ? 'Started' : 'Completed',
+                    value: _formatTime(
+                      _inProgress ? attempt.startedAt : attempt.updatedAt,
+                    ),
                     icon: Icons.calendar_today_rounded,
                   ),
                 ),
                 Container(width: 1, height: 32, color: Colors.grey.shade200),
                 Expanded(
                   child: _HistoryInfo(
-                    title: 'Attempt ID',
-                    value: attempt.id.substring(
-                      0,
-                      attempt.id.length > 8 ? 8 : attempt.id.length,
-                    ),
-                    icon: Icons.tag_rounded,
+                    title: _inProgress ? 'Question' : 'Date',
+                    value: _inProgress
+                        ? '${attempt.currentQuestionIndex + 1}'
+                        : '${attempt.updatedAt.day}/${attempt.updatedAt.month}/${attempt.updatedAt.year}',
+                    icon: _inProgress
+                        ? Icons.format_list_numbered_rounded
+                        : Icons.event_rounded,
                   ),
                 ),
               ],
@@ -355,18 +400,25 @@ class _HistoryCard extends StatelessWidget {
             width: double.infinity,
             height: 46,
             child: ElevatedButton.icon(
-              onPressed: onViewResult,
+              onPressed: _inProgress ? onContinue : onViewResult,
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4F46E5),
+                backgroundColor: _inProgress
+                    ? const Color(0xFFD97706)
+                    : const Color(0xFF4F46E5),
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              icon: const Icon(Icons.analytics_rounded, size: 20),
-              label: const Text(
-                'View Result',
+              icon: Icon(
+                _inProgress
+                    ? Icons.play_arrow_rounded
+                    : Icons.analytics_rounded,
+                size: 20,
+              ),
+              label: Text(
+                _inProgress ? 'Continue Exam' : 'View Result',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
             ),
@@ -419,7 +471,7 @@ class _HistoryInfo extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(
-            color: const Color(0xFF4F46E5).withOpacity(0.1),
+            color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(icon, size: 16, color: const Color(0xFF4F46E5)),
@@ -473,7 +525,7 @@ class _EmptyHistoryView extends StatelessWidget {
               width: 120,
               height: 120,
               decoration: BoxDecoration(
-                color: const Color(0xFF4F46E5).withOpacity(0.05),
+                color: const Color(0xFF4F46E5).withValues(alpha: 0.05),
                 shape: BoxShape.circle,
               ),
               child: Icon(
@@ -543,7 +595,7 @@ class _ErrorView extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: Colors.red.withOpacity(0.05),
+                color: Colors.red.withValues(alpha: 0.05),
                 shape: BoxShape.circle,
               ),
               child: Icon(

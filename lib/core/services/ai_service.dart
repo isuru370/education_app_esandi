@@ -59,9 +59,6 @@ class AIService {
   String get modelDisplayName {
     switch (_modelName) {
       case 'gemini-2.5-pro':
-        return 'gemini-2.5 Pro';
-
-      case 'gemini-2.5-pro':
         return 'Gemini 2.5 Pro';
 
       default:

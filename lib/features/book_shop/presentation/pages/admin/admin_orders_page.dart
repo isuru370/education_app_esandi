@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../data/datasources/order_remote_datasource.dart';
 import '../../../data/model/order_model.dart';
+import '../../../../../core/error/error_messages.dart';
 
 class AdminOrdersPage extends StatefulWidget {
   const AdminOrdersPage({
@@ -93,6 +94,35 @@ class _AdminOrdersPageState
     OrderModel order,
     String status,
   ) async {
+    // M5: confirm before changing (cancel / delivered can't be undone).
+    final isFinal = status == 'cancelled' || status == 'delivered';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Mark order as "${status[0].toUpperCase()}${status.substring(1)}"?'),
+        content: Text(
+          'Order ${order.displayNumber} – ${order.customerName}.'
+          '${isFinal ? '\nThis cannot be changed later.' : ''}'
+          '${status == 'cancelled' ? '\nThe books will be added back to stock.' : ''}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      // Rebuild so the dropdown shows the real status again.
+      if (mounted) setState(() {});
+      return;
+    }
+
     try {
       await _datasource.updateOrderStatus(
         orderId: order.id,
@@ -294,18 +324,7 @@ class _AdminOrdersPageState
         status.substring(1);
   }
 
-  String _cleanError(Object error) {
-    final message =
-        error.toString();
-
-    if (message.startsWith(
-      'Exception: ',
-    )) {
-      return message.substring(11);
-    }
-
-    return message;
-  }
+  String _cleanError(Object error) => friendlyErrorMessage(error);
 
   void _showMessage(
     String message, {
@@ -370,7 +389,7 @@ class _AdminOrderCard
                       CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Order ID',
+                      'Order',
                       style: TextStyle(
                         fontSize: 11,
                         color: Colors.grey,
@@ -378,7 +397,7 @@ class _AdminOrderCard
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      _shortId(order.id),
+                      order.displayNumber,
                       style:
                           const TextStyle(
                         fontWeight:
@@ -434,12 +453,63 @@ class _AdminOrderCard
             ),
           ),
 
+          const SizedBox(height: 12),
+
+          // M5: show which books were ordered.
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade50,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: order.items
+                  .map(
+                    (item) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${item.quantity} × ${item.title}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                          Text(
+                            'Rs. ${item.totalPrice.toStringAsFixed(2)}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey.shade700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+
+          const SizedBox(height: 8),
+
+          Text(
+            'Payment: ${order.paymentMethodLabel} • '
+            '${order.paymentStatus.isEmpty ? 'Pending' : order.paymentStatus[0].toUpperCase() + order.paymentStatus.substring(1)}',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          ),
+
           const SizedBox(height: 14),
 
           Row(
             children: [
               Text(
-                '${order.items.length} items',
+                order.items.length == 1
+                    ? '1 item'
+                    : '${order.items.length} items',
                 style: TextStyle(
                   fontSize: 12,
                   color:
@@ -465,48 +535,42 @@ class _AdminOrderCard
 
           const SizedBox(height: 14),
 
-          DropdownButtonFormField<String>(
-            value: order.status,
-            decoration:
-                const InputDecoration(
-              labelText: 'Order Status',
-              border:
-                  OutlineInputBorder(),
-              isDense: true,
-            ),
-            items: const [
-              DropdownMenuItem(
-                value: 'pending',
-                child: Text('Pending'),
-              ),
-              DropdownMenuItem(
-                value: 'confirmed',
-                child: Text('Confirmed'),
-              ),
-              DropdownMenuItem(
-                value: 'processing',
-                child: Text('Processing'),
-              ),
-              DropdownMenuItem(
-                value: 'shipped',
-                child: Text('Shipped'),
-              ),
-              DropdownMenuItem(
-                value: 'delivered',
-                child: Text('Delivered'),
-              ),
-              DropdownMenuItem(
-                value: 'cancelled',
-                child: Text('Cancelled'),
-              ),
-            ],
-            onChanged: (value) {
-              if (value == null ||
-                  value == order.status) {
-                return;
-              }
-
-              onStatusChanged(value);
+          // M5: only the allowed next statuses can be chosen.
+          Builder(
+            builder: (context) {
+              final options = [
+                order.status,
+                ...OrderRemoteDatasource.nextStatuses(order.status),
+              ];
+              final isFinal = options.length == 1;
+              return DropdownButtonFormField<String>(
+                key: ValueKey('${order.id}-${order.status}'),
+                value: order.status,
+                decoration: InputDecoration(
+                  labelText: 'Order Status',
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                  helperText: isFinal ? 'Final status' : null,
+                ),
+                items: options
+                    .map(
+                      (value) => DropdownMenuItem(
+                        value: value,
+                        child: Text(
+                          value[0].toUpperCase() + value.substring(1),
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: isFinal
+                    ? null
+                    : (value) {
+                        if (value == null || value == order.status) {
+                          return;
+                        }
+                        onStatusChanged(value);
+                      },
+              );
             },
           ),
         ],
@@ -514,13 +578,6 @@ class _AdminOrderCard
     );
   }
 
-  String _shortId(String id) {
-    if (id.length <= 12) {
-      return '#$id';
-    }
-
-    return '#${id.substring(0, 12)}...';
-  }
 }
 
 // ================================================================
@@ -549,7 +606,7 @@ class _StatusBadge
       decoration:
           BoxDecoration(
         color:
-            color.withOpacity(0.1),
+            color.withValues(alpha: 0.1),
         borderRadius:
             BorderRadius.circular(8),
       ),

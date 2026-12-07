@@ -1,5 +1,12 @@
+import 'dart:async';
+import 'dart:ui' show FontFeature;
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../core/error/error_messages.dart';
+import '../../../../core/routes/app_routes.dart';
 
 import '../../data/datasources/exam_attempt_remote_datasource.dart';
 import '../../data/datasources/exam_question_remote_datasource.dart';
@@ -30,10 +37,25 @@ class _ExamPageState extends State<ExamPage> {
 
   int _currentIndex = 0;
 
-  String? _selectedAnswer;
+  /// All answers of this attempt, kept locally (questionId -> A/B/C/D).
+  /// Loaded once at start, so moving between questions is instant (M14).
+  final Map<String, String> _answers = {};
+
+  String? get _selectedAnswer =>
+      _questions.isEmpty ? null : _answers[_questions[_currentIndex].id];
 
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _isSubmitting = false;
+
+  // ---- Timer (H5) ----
+  Timer? _timer;
+  DateTime? _deadline;
+  Duration _remaining = Duration.zero;
+  bool _warned5 = false;
+  bool _warned1 = false;
+
+  bool get _hasTimer => widget.paper.durationMinutes > 0;
 
   @override
   void initState() {
@@ -41,12 +63,18 @@ class _ExamPageState extends State<ExamPage> {
     _initializeExam();
   }
 
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
   Future<void> _initializeExam() async {
     try {
       final user = FirebaseAuth.instance.currentUser;
 
       if (user == null) {
-        throw Exception('User is not logged in.');
+        throw const AppException('Please log in again to start the exam.');
       }
 
       final questions = await _questionDatasource.getQuestionsForExam(
@@ -54,7 +82,7 @@ class _ExamPageState extends State<ExamPage> {
       );
 
       if (questions.isEmpty) {
-        throw Exception('No questions found for this exam.');
+        throw const AppException('No questions found for this exam.');
       }
 
       final attempt = await _attemptDatasource.getOrCreateAttempt(
@@ -62,14 +90,11 @@ class _ExamPageState extends State<ExamPage> {
         paperId: widget.paper.id,
       );
 
+      final savedAnswers = await _attemptDatasource.getAllAnswers(attempt.id);
+
       final currentIndex = attempt.currentQuestionIndex.clamp(
         0,
         questions.length - 1,
-      );
-
-      final savedAnswer = await _attemptDatasource.getSavedAnswer(
-        attemptId: attempt.id,
-        questionId: questions[currentIndex].id,
       );
 
       if (!mounted) return;
@@ -78,9 +103,13 @@ class _ExamPageState extends State<ExamPage> {
         _questions = questions;
         _attempt = attempt;
         _currentIndex = currentIndex;
-        _selectedAnswer = savedAnswer;
+        _answers
+          ..clear()
+          ..addAll(savedAnswers);
         _isLoading = false;
       });
+
+      _startTimer(attempt.startedAt);
     } catch (e) {
       if (!mounted) return;
 
@@ -88,174 +117,200 @@ class _ExamPageState extends State<ExamPage> {
         _isLoading = false;
       });
 
-      _showError(e.toString());
+      _showError(friendlyErrorMessage(e));
+    }
+  }
+
+  // ============================================================
+  // TIMER (H5)
+  // ============================================================
+  void _startTimer(DateTime startedAt) {
+    if (!_hasTimer) return;
+
+    _deadline = startedAt.add(Duration(minutes: widget.paper.durationMinutes));
+    _tick();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+  }
+
+  void _tick() {
+    final deadline = _deadline;
+    if (deadline == null || !mounted) return;
+
+    final remaining = deadline.difference(DateTime.now());
+
+    setState(() {
+      _remaining = remaining.isNegative ? Duration.zero : remaining;
+    });
+
+    if (!_warned5 &&
+        remaining <= const Duration(minutes: 5) &&
+        remaining > const Duration(minutes: 1) &&
+        widget.paper.durationMinutes > 5) {
+      _warned5 = true;
+      _showInfo('5 minutes left!');
+    }
+    if (!_warned1 &&
+        remaining <= const Duration(minutes: 1) &&
+        remaining > Duration.zero) {
+      _warned1 = true;
+      _showInfo('1 minute left! The exam will be submitted automatically.');
+    }
+
+    if (remaining <= Duration.zero) {
+      _timer?.cancel();
+      _submitExam(autoSubmit: true);
+    }
+  }
+
+  String _formatDuration(Duration d) {
+    final h = d.inHours;
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:$m:$s' : '$m:$s';
+  }
+
+  // ============================================================
+  // ANSWERS / NAVIGATION
+  // ============================================================
+  void _selectAnswer(String answer) {
+    if (_isSubmitting) return;
+    final question = _questions[_currentIndex];
+    setState(() {
+      _answers[question.id] = answer;
+    });
+  }
+
+  /// Saves the current question's answer (if any) and the new position in
+  /// parallel – one round trip instead of 2–3 sequential ones (M14).
+  Future<void> _persist({required int newIndex}) async {
+    final attempt = _attempt;
+    if (attempt == null) return;
+
+    final question = _questions[_currentIndex];
+    final answer = _answers[question.id];
+
+    await Future.wait([
+      if (answer != null)
+        _attemptDatasource.saveAnswer(
+          attemptId: attempt.id,
+          questionId: question.id,
+          selectedAnswer: answer,
+        ),
+      if (newIndex != _currentIndex)
+        _attemptDatasource.updateCurrentQuestion(
+          attemptId: attempt.id,
+          questionIndex: newIndex,
+        ),
+    ]);
+  }
+
+  Future<void> _goTo(int newIndex) async {
+    if (_isSaving || _attempt == null) return;
+    if (newIndex < 0 || newIndex >= _questions.length) return;
+
+    final previousIndex = _currentIndex;
+
+    // Move immediately; save in the background (answers are kept locally).
+    setState(() {
+      _currentIndex = newIndex;
+    });
+
+    try {
+      final attempt = _attempt!;
+      final question = _questions[previousIndex];
+      final answer = _answers[question.id];
+      await Future.wait([
+        if (answer != null)
+          _attemptDatasource.saveAnswer(
+            attemptId: attempt.id,
+            questionId: question.id,
+            selectedAnswer: answer,
+          ),
+        _attemptDatasource.updateCurrentQuestion(
+          attemptId: attempt.id,
+          questionIndex: newIndex,
+        ),
+      ]);
+    } catch (e) {
+      if (!mounted) return;
+      _showError(
+        friendlyErrorMessage(
+          e,
+          fallback: 'Could not save your answer. Check your connection.',
+        ),
+      );
     }
   }
 
   Future<void> _nextQuestion() async {
-    if (_isSaving || _attempt == null) return;
-
     if (_selectedAnswer == null) {
       _showError('Please select an answer.');
       return;
     }
+    await _goTo(_currentIndex + 1);
+  }
 
-    setState(() {
-      _isSaving = true;
-    });
+  /// H4: the current selection is saved before moving back.
+  Future<void> _previousQuestion() async {
+    if (_currentIndex == 0) return;
+    await _goTo(_currentIndex - 1);
+  }
 
-    try {
-      final currentQuestion = _questions[_currentIndex];
+  // ============================================================
+  // SUBMIT
+  // ============================================================
+  Future<void> _submitExam({bool autoSubmit = false}) async {
+    if (_isSubmitting || _attempt == null) {
+      return;
+    }
 
-      // Save selected answer
-      await _attemptDatasource.saveAnswer(
-        attemptId: _attempt!.id,
-        questionId: currentQuestion.id,
-        selectedAnswer: _selectedAnswer!,
-      );
-
-      final nextIndex = _currentIndex + 1;
-
-      // This should normally not happen because
-      // the last question uses Submit Exam button.
-      if (nextIndex >= _questions.length) {
-        if (!mounted) return;
-
-        setState(() {
-          _isSaving = false;
-        });
-
+    if (!autoSubmit) {
+      if (_selectedAnswer == null) {
+        _showError('Please select an answer.');
         return;
       }
 
-      // Save next question position
-      await _attemptDatasource.updateCurrentQuestion(
-        attemptId: _attempt!.id,
-        questionIndex: nextIndex,
-      );
+      final unanswered =
+          _questions.where((q) => !_answers.containsKey(q.id)).length;
 
-      // Load saved answer for next question
-      final nextQuestion = _questions[nextIndex];
-
-      final savedAnswer = await _attemptDatasource.getSavedAnswer(
-        attemptId: _attempt!.id,
-        questionId: nextQuestion.id,
-      );
-
-      if (!mounted) return;
-
-      setState(() {
-        _currentIndex = nextIndex;
-        _selectedAnswer = savedAnswer;
-        _isSaving = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-
-      setState(() {
-        _isSaving = false;
-      });
-
-      _showError(e.toString());
-    }
-  }
-
-  Future<void> _previousQuestion() async {
-    if (_isSaving || _currentIndex == 0) {
-      return;
-    }
-
-    final previousIndex = _currentIndex - 1;
-
-    try {
-      setState(() {
-        _isSaving = true;
-      });
-
-      await _attemptDatasource.updateCurrentQuestion(
-        attemptId: _attempt!.id,
-        questionIndex: previousIndex,
-      );
-
-      final previousQuestion = _questions[previousIndex];
-
-      final savedAnswer = await _attemptDatasource.getSavedAnswer(
-        attemptId: _attempt!.id,
-        questionId: previousQuestion.id,
-      );
-
-      if (!mounted) return;
-
-      setState(() {
-        _currentIndex = previousIndex;
-        _selectedAnswer = savedAnswer;
-        _isSaving = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-
-      setState(() {
-        _isSaving = false;
-      });
-
-      _showError(e.toString());
-    }
-  }
-
-  Future<void> _submitExam() async {
-    if (_isSaving || _attempt == null) {
-      return;
-    }
-
-    if (_selectedAnswer == null) {
-      _showError('Please select an answer.');
-      return;
-    }
-
-    final shouldSubmit = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Submit Exam?'),
-          content: const Text(
-            'Are you sure you want to submit this exam? '
-            'You will not be able to change your answers after submission.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context, false);
-              },
-              child: const Text('Cancel'),
+      final shouldSubmit = await showDialog<bool>(
+        context: context,
+        builder: (context) {
+          return AlertDialog(
+            title: const Text('Submit Exam?'),
+            content: Text(
+              (unanswered > 0
+                      ? 'You have $unanswered unanswered question(s). '
+                      : '') +
+                  'You will not be able to change your answers after submission.',
             ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(context, true);
-              },
-              child: const Text('Submit'),
-            ),
-          ],
-        );
-      },
-    );
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Submit'),
+              ),
+            ],
+          );
+        },
+      );
 
-    if (shouldSubmit != true) {
-      return;
+      if (shouldSubmit != true || !mounted) {
+        return;
+      }
     }
 
     setState(() {
       _isSaving = true;
+      _isSubmitting = true;
     });
 
     try {
-      final currentQuestion = _questions[_currentIndex];
-
-      // Save last answer first.
-      await _attemptDatasource.saveAnswer(
-        attemptId: _attempt!.id,
-        questionId: currentQuestion.id,
-        selectedAnswer: _selectedAnswer!,
-      );
+      // Save the last answer first.
+      await _persist(newIndex: _currentIndex);
 
       final result = await _attemptDatasource.submitExam(
         attemptId: _attempt!.id,
@@ -263,8 +318,10 @@ class _ExamPageState extends State<ExamPage> {
 
       if (!mounted) return;
 
+      _timer?.cancel();
       setState(() {
         _isSaving = false;
+        _isSubmitting = false;
       });
 
       _openResultPage(result);
@@ -273,18 +330,117 @@ class _ExamPageState extends State<ExamPage> {
 
       setState(() {
         _isSaving = false;
+        _isSubmitting = false;
       });
 
-      _showError(e.toString().replaceFirst('Exception: ', ''));
+      // C1/C2: never trap the user. Explain and offer a way out.
+      await _showSubmitFailedDialog(
+        friendlyErrorMessage(
+          e,
+          fallback: 'We could not submit your exam right now.',
+        ),
+        timeIsUp: autoSubmit,
+      );
+    }
+  }
+
+  Future<void> _showSubmitFailedDialog(
+    String message, {
+    required bool timeIsUp,
+  }) async {
+    final exit = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Submission failed'),
+        content: Text(
+          '$message\n\nYour answers are saved. You can try again, '
+          'or exit and continue later from Exam History.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Save & Exit'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Try Again'),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted) return;
+    if (exit == true) {
+      _leaveExam();
+    } else {
+      _submitExam(autoSubmit: timeIsUp);
+    }
+  }
+
+  // ============================================================
+  // EXIT (C2)
+  // ============================================================
+  Future<void> _confirmExit() async {
+    if (_isSubmitting) return;
+
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Leave exam?'),
+        content: Text(
+          _hasTimer
+              ? 'Your answers are saved and you can continue later. '
+                    'The timer keeps running while you are away.'
+              : 'Your answers are saved and you can continue later.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Stay'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Save & Exit'),
+          ),
+        ],
+      ),
+    );
+
+    if (leave != true || !mounted) return;
+
+    setState(() => _isSaving = true);
+    try {
+      await _persist(newIndex: _currentIndex);
+    } catch (_) {
+      // Leaving must always work – earlier answers are already saved.
+    }
+    if (!mounted) return;
+    _leaveExam();
+  }
+
+  void _leaveExam() {
+    _timer?.cancel();
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    } else {
+      context.go(AppRoutes.dashboard);
     }
   }
 
   void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message.replaceFirst('Exception: ', '')),
-        backgroundColor: Colors.red,
-      ),
+      SnackBar(content: Text(message), backgroundColor: Colors.red),
+    );
+  }
+
+  void _showInfo(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: Colors.orange),
     );
   }
 
@@ -302,24 +458,69 @@ class _ExamPageState extends State<ExamPage> {
     }
 
     final question = _questions[_currentIndex];
+    final lowTime = _hasTimer && _remaining <= const Duration(minutes: 1);
 
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('You cannot leave the exam until you submit it.'),
-          ),
-        );
+        // C2: system Back asks to Save & Exit instead of blocking.
+        _confirmExit();
       },
       child: Scaffold(
         backgroundColor: Colors.grey.shade50,
         appBar: AppBar(
+          leading: IconButton(
+            tooltip: 'Save & Exit',
+            icon: const Icon(Icons.close),
+            onPressed: _isSubmitting ? null : _confirmExit,
+          ),
           title: Text(widget.paper.title),
           backgroundColor: Colors.white,
           elevation: 0,
+          actions: [
+            if (_hasTimer)
+              Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: lowTime
+                          ? Colors.red.shade50
+                          : const Color(0xFF4F46E5).withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.timer_outlined,
+                          size: 18,
+                          color: lowTime
+                              ? Colors.red
+                              : const Color(0xFF4F46E5),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _formatDuration(_remaining),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: lowTime
+                                ? Colors.red
+                                : const Color(0xFF4F46E5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
         body: SafeArea(
           child: Column(
@@ -332,11 +533,7 @@ class _ExamPageState extends State<ExamPage> {
                   child: _QuestionSection(
                     question: question,
                     selectedAnswer: _selectedAnswer,
-                    onAnswerSelected: (answer) {
-                      setState(() {
-                        _selectedAnswer = answer;
-                      });
-                    },
+                    onAnswerSelected: _selectAnswer,
                   ),
                 ),
               ),
@@ -347,7 +544,7 @@ class _ExamPageState extends State<ExamPage> {
                 isSaving: _isSaving,
                 onPrevious: _previousQuestion,
                 onNext: _nextQuestion,
-                onSubmit: _submitExam,
+                onSubmit: () => _submitExam(),
               ),
             ],
           ),
@@ -494,7 +691,7 @@ class _AnswerOption extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: selected
-              ? const Color(0xFF4F46E5).withOpacity(0.08)
+              ? const Color(0xFF4F46E5).withValues(alpha: 0.08)
               : Colors.white,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(

@@ -31,7 +31,9 @@ void _initializeAIService() {
   final String apiKey = const String.fromEnvironment('API_KEY');
 
   if (apiKey.isEmpty) {
-    debugPrint('⚠️ GEMINI_API_KEY not found in .env file');
+    // H3: normal builds use the askAI Cloud Function (key stays on the
+    // server). API_KEY is only for local testing.
+    debugPrint('ℹ️ No local API_KEY – AI Assistant uses the askAI function');
     return;
   }
 

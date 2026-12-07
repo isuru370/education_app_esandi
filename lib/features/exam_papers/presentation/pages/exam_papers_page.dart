@@ -1,5 +1,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../core/constants/exam_categories.dart';
+import '../../../../core/error/error_messages.dart';
+import '../../../../core/routes/app_routes.dart';
+import '../../../../core/services/auth_session.dart';
 
 import '../../data/datasources/exam_attempt_remote_datasource.dart';
 import '../../data/datasources/exam_paper_remote_datasource.dart';
@@ -9,7 +15,14 @@ import 'exam_page.dart';
 import 'exam_result_page.dart';
 
 class ExamPapersPage extends StatefulWidget {
-  const ExamPapersPage({super.key});
+  /// When set (from a dashboard category tile) only papers of this
+  /// category are shown (H6).
+  final String? category;
+
+  /// When set (from "Recent Papers") only this paper is shown (M1).
+  final String? paperId;
+
+  const ExamPapersPage({super.key, this.category, this.paperId});
 
   @override
   State<ExamPapersPage> createState() => _ExamPapersPageState();
@@ -54,7 +67,14 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
     });
 
     try {
-      final papers = await _datasource.getPublishedExamPapers();
+      final allPapers = await _datasource.getPublishedExamPapers();
+      final category = widget.category;
+      final paperId = widget.paperId;
+      final papers = allPapers.where((p) {
+        if (paperId != null) return p.id == paperId;
+        if (category != null) return p.category == category;
+        return true;
+      }).toList();
 
       final subjects = {'All'};
       final grades = {'All'};
@@ -66,6 +86,7 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
         years.add(paper.year);
       }
 
+      if (!mounted) return;
       setState(() {
         _allPapers = papers;
         _filteredPapers = papers;
@@ -75,10 +96,11 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
       });
-      _showError(e.toString());
+      _showError(friendlyErrorMessage(e));
     }
   }
 
@@ -133,9 +155,9 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
     return Scaffold(
       backgroundColor: Colors.grey.shade50,
       appBar: AppBar(
-        title: const Text(
-          'Exam Papers',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: Text(
+          widget.category ?? 'Exam Papers',
+          style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         backgroundColor: Colors.white,
         elevation: 0,
@@ -315,7 +337,9 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
-            '${_filteredPapers.length} papers found',
+            _filteredPapers.length == 1
+                ? '1 paper found'
+                : '${_filteredPapers.length} papers found',
             style: TextStyle(
               fontSize: 13,
               color: Colors.grey.shade600,
@@ -526,7 +550,7 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
                 onChanged(option);
               },
               backgroundColor: Colors.grey.shade100,
-              selectedColor: const Color(0xFF4F46E5).withOpacity(0.1),
+              selectedColor: const Color(0xFF4F46E5).withValues(alpha: 0.1),
               checkmarkColor: const Color(0xFF4F46E5),
               labelStyle: TextStyle(
                 color: isSelected
@@ -569,7 +593,7 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
                 onChanged(null);
               },
               backgroundColor: Colors.grey.shade100,
-              selectedColor: const Color(0xFF4F46E5).withOpacity(0.1),
+              selectedColor: const Color(0xFF4F46E5).withValues(alpha: 0.1),
               checkmarkColor: const Color(0xFF4F46E5),
               labelStyle: TextStyle(
                 color: selected == null
@@ -592,7 +616,7 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
                   onChanged(option);
                 },
                 backgroundColor: Colors.grey.shade100,
-                selectedColor: const Color(0xFF4F46E5).withOpacity(0.1),
+                selectedColor: const Color(0xFF4F46E5).withValues(alpha: 0.1),
                 checkmarkColor: const Color(0xFF4F46E5),
                 labelStyle: TextStyle(
                   color: isSelected
@@ -627,9 +651,9 @@ class _FilterChip extends StatelessWidget {
       margin: const EdgeInsets.only(right: 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: const Color(0xFF4F46E5).withOpacity(0.1),
+        color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF4F46E5).withOpacity(0.3)),
+        border: Border.all(color: const Color(0xFF4F46E5).withValues(alpha: 0.3)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -718,7 +742,43 @@ class _ExamPaperCardState extends State<_ExamPaperCard> {
     }
   }
 
+  /// H6: free users cannot open premium papers.
+  bool get _isLocked =>
+      widget.paper.requiresPremium &&
+      !AuthSession.instance.isPremium &&
+      !AuthSession.instance.isAdmin;
+
+  void _showPremiumRequired() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Premium paper'),
+        content: const Text(
+          'This paper is available for Premium members. '
+          'Upgrade to unlock all papers.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Not now'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              context.push(AppRoutes.subscription);
+            },
+            child: const Text('Upgrade'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _openExam() {
+    if (_isLocked) {
+      _showPremiumRequired();
+      return;
+    }
     Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => ExamPage(paper: widget.paper)),
@@ -778,12 +838,14 @@ class _ExamPaperCardState extends State<_ExamPaperCard> {
 
   String _getButtonText() {
     if (_completedAttempt != null) return 'View Result';
+    if (_isLocked) return '🔒 Premium – Upgrade to unlock';
     if (_activeAttempt != null) return 'Continue Exam';
     return 'Start Exam';
   }
 
   Color _getButtonColor() {
     if (_completedAttempt != null) return const Color(0xFF059669);
+    if (_isLocked) return const Color(0xFFD97706);
     if (_activeAttempt != null) return const Color(0xFFD97706);
     return const Color(0xFF4F46E5);
   }
@@ -797,7 +859,7 @@ class _ExamPaperCardState extends State<_ExamPaperCard> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.grey.withOpacity(0.08),
+            color: Colors.grey.withValues(alpha: 0.08),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -813,7 +875,7 @@ class _ExamPaperCardState extends State<_ExamPaperCard> {
                 width: 50,
                 height: 50,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF4F46E5).withOpacity(0.1),
+                  color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Icon(
@@ -855,7 +917,7 @@ class _ExamPaperCardState extends State<_ExamPaperCard> {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF059669).withOpacity(0.1),
+                    color: const Color(0xFF059669).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Text(
@@ -874,7 +936,7 @@ class _ExamPaperCardState extends State<_ExamPaperCard> {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFD97706).withOpacity(0.1),
+                    color: const Color(0xFFD97706).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Text(

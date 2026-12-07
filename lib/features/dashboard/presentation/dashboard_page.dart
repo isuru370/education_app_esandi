@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/app_info.dart';
+import '../../../core/constants/exam_categories.dart';
+import '../../../core/services/auth_session.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../features/auth/presentation/bloc/auth_bloc/auth_bloc.dart';
 import '../../../features/subscription/presentation/bloc/subscription/subscription_bloc.dart';
@@ -53,20 +56,23 @@ class _DashboardPageState extends State<DashboardPage> {
       }
 
       final papers = await _paperDatasource.getPublishedExamPapers();
-      final completedAttempts = await _attemptDatasource
-          .getUserCompletedAttempts(user.uid);
-      final activeAttempts = await _attemptDatasource.getUserActiveAttempts(
-        user.uid,
-      );
+      papers.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      // M14: run the independent queries in parallel.
+      final results = await Future.wait([
+        _attemptDatasource.getUserCompletedAttempts(user.uid),
+        _attemptDatasource.getUserActiveAttempts(user.uid),
+        _attemptDatasource.getUserAveragePercentage(user.uid),
+      ]);
+      final completedAttempts = results[0] as List;
+      final activeAttempts = results[1] as List;
+      final averagePercentage = results[2] as double?;
 
       final totalPapers = papers.length;
       final completedCount = completedAttempts.length;
       final inProgressCount = activeAttempts.length;
 
-      double avgScore = 0.0;
-      if (completedAttempts.isNotEmpty) {
-        avgScore = 78.5;
-      }
+      // M6: real average of the user's results (was hard-coded 78.5).
+      final double avgScore = averagePercentage ?? 0.0;
 
       final recent = papers.take(3).toList();
 
@@ -93,15 +99,18 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget build(BuildContext context) {
     return BlocBuilder<AuthBloc, AuthState>(
       builder: (context, authState) {
-        final isPremium = authState is AuthAuthenticated
-            ? authState.user.isPremium
-            : false;
+        // C3: use the last known user, not only the *current* state
+        // (it may be loading / success / failure at any moment).
+        final user = authState is AuthAuthenticated
+            ? authState.user
+            : AuthSession.instance.user;
 
-        final userType = authState is AuthAuthenticated
-            ? authState.user.userType
-            : 'user';
+        final isAdmin = (user?.userType ?? 'user') == 'admin';
 
-        final isAdmin = userType == 'admin';
+        final isPremium = user?.isPremium ?? false;
+        final displayName = (user?.fullName?.trim().isNotEmpty ?? false)
+            ? user!.fullName!.trim()
+            : (user?.email ?? '');
 
         return BlocBuilder<SubscriptionBloc, SubscriptionState>(
           builder: (context, subState) {
@@ -116,12 +125,17 @@ class _DashboardPageState extends State<DashboardPage> {
                 isPremium: isPremium,
                 isAdmin: isAdmin,
                 subscription: subscription,
+                displayName: displayName,
+                email: user?.email ?? '',
               ),
-              appBar: _buildAppBar(context, isPremium, isAdmin),
+              appBar: _buildAppBar(context, isPremium, isAdmin, displayName),
               body: SafeArea(
                 child: _isLoadingPapers
                     ? const Center(child: CircularProgressIndicator())
-                    : CustomScrollView(
+                    : RefreshIndicator(
+                        onRefresh: _loadDashboardData,
+                        child: CustomScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
                         slivers: [
                           // Welcome Section
                           SliverToBoxAdapter(
@@ -129,6 +143,7 @@ class _DashboardPageState extends State<DashboardPage> {
                               isPremium: isPremium,
                               isAdmin: isAdmin,
                               subscription: subscription,
+                              displayName: displayName,
                             ),
                           ),
 
@@ -190,6 +205,7 @@ class _DashboardPageState extends State<DashboardPage> {
                           const SliverToBoxAdapter(child: SizedBox(height: 80)),
                         ],
                       ),
+                      ),
               ),
             );
           },
@@ -202,6 +218,7 @@ class _DashboardPageState extends State<DashboardPage> {
     BuildContext context,
     bool isPremium,
     bool isAdmin,
+    String displayName,
   ) {
     return AppBar(
       backgroundColor: Colors.white,
@@ -292,19 +309,33 @@ class _DashboardPageState extends State<DashboardPage> {
           icon: const Icon(Icons.chat_bubble_outline, color: Color(0xFF4B5563)),
           tooltip: 'AI Assistant',
         ),
+        // M2: notifications list
         IconButton(
-          onPressed: () {},
+          onPressed: () => context.push(AppRoutes.notifications),
           icon: const Icon(
             Icons.notifications_outlined,
             color: Color(0xFF4B5563),
           ),
+          tooltip: 'Notifications',
         ),
-        const CircleAvatar(
-          radius: 16,
-          backgroundColor: Colors.grey,
-          child: Icon(Icons.person, color: Colors.white, size: 18),
+        // M2: profile page
+        InkWell(
+          onTap: () => context.push(AppRoutes.profile),
+          customBorder: const CircleBorder(),
+          child: CircleAvatar(
+            radius: 16,
+            backgroundColor: const Color(0xFF4F46E5),
+            child: Text(
+              displayName.isNotEmpty ? displayName[0].toUpperCase() : '?',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 12),
       ],
       bottom: PreferredSize(
         preferredSize: const Size.fromHeight(1),
@@ -346,15 +377,23 @@ class _CustomDrawer extends StatelessWidget {
   final bool isPremium;
   final bool isAdmin;
   final SubscriptionModel? subscription;
+  final String displayName;
+  final String email;
 
   const _CustomDrawer({
     required this.isPremium,
     required this.isAdmin,
     this.subscription,
+    required this.displayName,
+    required this.email,
   });
 
   @override
   Widget build(BuildContext context) {
+    // Captured now: the drawer's own context is gone after it closes.
+    final authBloc = context.read<AuthBloc>();
+    final rootNavigator = Navigator.of(context, rootNavigator: true);
+
     final expiryText = subscription?.expiryDate != null
         ? 'Expires: ${_formatDate(subscription!.expiryDate!)}'
         : 'No active subscription';
@@ -414,10 +453,12 @@ class _CustomDrawer extends StatelessWidget {
                           color: Colors.white,
                           borderRadius: BorderRadius.circular(16),
                         ),
-                        child: const Center(
+                        child: Center(
                           child: Text(
-                            'R',
-                            style: TextStyle(
+                            displayName.isNotEmpty
+                                ? displayName[0].toUpperCase()
+                                : 'R',
+                            style: const TextStyle(
                               fontSize: 28,
                               fontWeight: FontWeight.bold,
                               color: Color(0xFF4F46E5),
@@ -467,14 +508,27 @@ class _CustomDrawer extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Rank Rise',
-                    style: TextStyle(
+                  // L2: show the user's name and email
+                  Text(
+                    displayName.isNotEmpty ? displayName : 'Rank Rise',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
                       color: Colors.white,
                     ),
                   ),
+                  if (email.isNotEmpty && email != displayName)
+                    Text(
+                      email,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.white70,
+                      ),
+                    ),
                   Text(
                     roleLabel,
                     style: TextStyle(fontSize: 14, color: roleColor),
@@ -517,6 +571,14 @@ class _CustomDrawer extends StatelessWidget {
                   if (isAdmin)
                     _buildDrawerItem(
                       context,
+                      icon: Icons.library_books,
+                      title: 'Manage Papers',
+                      route: AppRoutes.adminManagePapers,
+                      color: const Color(0xFF4F46E5),
+                    ),
+                  if (isAdmin)
+                    _buildDrawerItem(
+                      context,
                       icon: Icons.book,
                       title: 'Manage Books',
                       route: AppRoutes.adminBooks,
@@ -529,25 +591,21 @@ class _CustomDrawer extends StatelessWidget {
                     route: AppRoutes.examPapers,
                     color: const Color(0xFF4F46E5),
                   ),
+                  // H11: admins get the real plan management page; users get
+                  // the purchase page. The empty "Add Plan" item is removed.
                   _buildDrawerItem(
                     context,
                     icon: Icons.subscriptions,
                     title: isAdmin
                         ? 'Manage Plans'
                         : (isPremium ? 'Premium Plan' : 'Upgrade to Premium'),
-                    route: AppRoutes.subscription,
+                    route: isAdmin
+                        ? AppRoutes.adminManagePlans
+                        : AppRoutes.subscription,
                     color: isAdmin
                         ? const Color(0xFFDC2626)
                         : (isPremium ? Colors.green : const Color(0xFF4F46E5)),
                   ),
-                  if (isAdmin)
-                    _buildDrawerItem(
-                      context,
-                      icon: Icons.add,
-                      title: 'Add Plan',
-                      route: AppRoutes.adminAddPlan,
-                      color: const Color(0xFFD97706),
-                    ),
                   const Divider(height: 32, thickness: 1),
                   _buildDrawerItem(
                     context,
@@ -559,7 +617,7 @@ class _CustomDrawer extends StatelessWidget {
                     _buildDrawerItem(
                       context,
                       icon: Icons.shopping_cart,
-                      title: 'Admin Order Page',
+                      title: 'Manage Orders',
                       route: AppRoutes.adminOrders,
                     ),
                   _buildDrawerItem(
@@ -568,29 +626,27 @@ class _CustomDrawer extends StatelessWidget {
                     title: 'Order History',
                     route: AppRoutes.orderHistory,
                   ),
+                  // M15: Bookmarks (not built yet) is hidden;
+                  // Settings opens a real page.
+                  const Divider(height: 32, thickness: 1),
                   _buildDrawerItem(
                     context,
-                    icon: Icons.bookmark,
-                    title: 'Bookmarks',
-                    route: null,
-                    onTap: () => _showComingSoon(context),
+                    icon: Icons.person_outline,
+                    title: 'My Profile',
+                    route: AppRoutes.profile,
                   ),
-                  const Divider(height: 32, thickness: 1),
                   _buildDrawerItem(
                     context,
                     icon: Icons.settings,
                     title: 'Settings',
-                    route: null,
-                    onTap: () => _showComingSoon(context),
+                    route: AppRoutes.settings,
                   ),
                   _buildDrawerItem(
                     context,
                     icon: Icons.logout,
                     title: 'Logout',
                     route: null,
-                    onTap: () {
-                      context.read<AuthBloc>().add(const LogoutSubmitted());
-                    },
+                    onTap: () => _confirmLogout(authBloc, rootNavigator),
                     color: Colors.red.shade400,
                   ),
                   const SizedBox(height: 20),
@@ -611,13 +667,13 @@ class _CustomDrawer extends StatelessWidget {
                     width: 32,
                     height: 32,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF4F46E5).withOpacity(0.1),
+                      color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Center(
+                    child: Center(
                       child: Text(
-                        'v1.0',
-                        style: TextStyle(
+                        'v${AppInfo.version.split('.').take(2).join('.')}',
+                        style: const TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
                           color: Color(0xFF4F46E5),
@@ -628,8 +684,10 @@ class _CustomDrawer extends StatelessWidget {
                   const SizedBox(width: 12),
                   Text(
                     isAdmin
-                        ? 'Admin v1.0.0'
-                        : (isPremium ? 'Premium v1.0.0' : 'Free v1.0.0'),
+                        ? 'Admin v${AppInfo.version}'
+                        : (isPremium
+                              ? 'Premium v${AppInfo.version}'
+                              : 'Free v${AppInfo.version}'),
                     style: const TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                 ],
@@ -684,10 +742,14 @@ class _CustomDrawer extends StatelessWidget {
             )
           : null,
       selected: isSelected || isActive,
-      selectedTileColor: const Color(0xFF4F46E5).withOpacity(0.05),
+      selectedTileColor: const Color(0xFF4F46E5).withValues(alpha: 0.05),
       onTap: () {
+        // L3: close the drawer first, then navigate.
+        final router = GoRouter.of(context);
+        Navigator.of(context).pop();
+        if (isSelected) return;
         if (route != null) {
-          context.push(route);
+          router.push(route);
         } else if (onTap != null) {
           onTap();
         }
@@ -695,14 +757,28 @@ class _CustomDrawer extends StatelessWidget {
     );
   }
 
-  void _showComingSoon(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Coming soon! 🚀'),
-        backgroundColor: Colors.grey,
-        duration: Duration(seconds: 1),
+  void _confirmLogout(AuthBloc authBloc, NavigatorState rootNavigator) {
+    // The drawer is already closed here, so use the root navigator.
+    showDialog<bool>(
+      context: rootNavigator.context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Log out?'),
+        content: const Text('Are you sure you want to log out?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Log out'),
+          ),
+        ],
       ),
-    );
+    ).then((confirmed) {
+      // C4: the router redirect sends the user to Login after this.
+      if (confirmed == true) authBloc.add(const LogoutSubmitted());
+    });
   }
 
   String _formatDate(DateTime date) {
@@ -726,10 +802,13 @@ class _WelcomeSection extends StatelessWidget {
   final bool isAdmin;
   final SubscriptionModel? subscription;
 
+  final String displayName;
+
   const _WelcomeSection({
     required this.isPremium,
     required this.isAdmin,
     this.subscription,
+    this.displayName = '',
   });
 
   @override
@@ -776,12 +855,18 @@ class _WelcomeSection extends StatelessWidget {
                 // ✅ Fixed: Row with Expanded to prevent overflow
                 Row(
                   children: [
-                    const Text(
-                      'Welcome back! 👋',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
+                    Flexible(
+                      child: Text(
+                        displayName.isNotEmpty
+                            ? 'Hi, ${displayName.split(' ').first}! 👋'
+                            : 'Welcome back! 👋',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                     if (badgeText != null) ...[
@@ -811,7 +896,7 @@ class _WelcomeSection extends StatelessWidget {
                 Text(
                   roleText,
                   style: TextStyle(
-                    color: Colors.white.withOpacity(0.8),
+                    color: Colors.white.withValues(alpha: 0.8),
                     fontSize: 14,
                   ),
                 ),
@@ -822,7 +907,7 @@ class _WelcomeSection extends StatelessWidget {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
+                    color: Colors.white.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Row(
@@ -949,16 +1034,24 @@ class _StatsSection extends StatelessWidget {
           final String label = stat['label'] as String;
           final String value = stat['value'] as String;
 
+          // L1: 4 cards fit the screen width exactly (no clipping).
+          const visibleCards = 4;
+          const spacing = 10.0;
+          final cardWidth =
+              (MediaQuery.of(context).size.width - 32 - spacing * (visibleCards - 1)) /
+              visibleCards;
           return Container(
-            width: MediaQuery.of(context).size.width * 0.22,
-            margin: const EdgeInsets.only(right: 12),
-            padding: const EdgeInsets.all(12),
+            width: cardWidth,
+            margin: EdgeInsets.only(
+              right: index == stats.length - 1 ? 0 : spacing,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(16),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.grey.withOpacity(0.1),
+                  color: Colors.grey.withValues(alpha: 0.1),
                   blurRadius: 8,
                   offset: const Offset(0, 2),
                 ),
@@ -970,7 +1063,7 @@ class _StatsSection extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: color.withOpacity(0.1),
+                    color: color.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(icon, color: color, size: 20),
@@ -984,9 +1077,13 @@ class _StatsSection extends StatelessWidget {
                     color: const Color(0xFF1E1B4B),
                   ),
                 ),
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+                  ),
                 ),
               ],
             ),
@@ -1014,7 +1111,7 @@ class _QuickActionsSection extends StatelessWidget {
     List<Map<String, dynamic>> actions = [
       {
         'icon': Icons.search,
-        'label': 'Search Papers',
+        'label': 'Search',
         'color': const Color(0xFF4F46E5),
         'route': AppRoutes.examPapers,
       },
@@ -1044,21 +1141,13 @@ class _QuickActionsSection extends StatelessWidget {
 
     actions.add({
       'icon': Icons.subscriptions,
-      'label': isAdmin ? 'Manage Plans' : (isPremium ? 'Premium' : 'Plans'),
+      'label': isAdmin ? 'Plans' : (isPremium ? 'Premium' : 'Upgrade'),
       'color': isAdmin
           ? const Color(0xFFDC2626)
-          : (isPremium ? const Color(0xFF7C3AED) : const Color(0xFF059669)),
-      'route': AppRoutes.subscription,
+          : (isPremium ? const Color(0xFF7C3AED) : const Color(0xFFD97706)),
+      'route': isAdmin ? AppRoutes.adminManagePlans : AppRoutes.subscription,
     });
 
-    if (!isPremium && !isAdmin) {
-      actions.add({
-        'icon': Icons.add,
-        'label': 'Upgrade',
-        'color': const Color(0xFFD97706),
-        'route': AppRoutes.subscription,
-      });
-    }
 
     return Container(
       margin: const EdgeInsets.all(16),
@@ -1075,6 +1164,7 @@ class _QuickActionsSection extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: actions.map((action) {
               final Color color = action['color'] as Color;
               final IconData icon = action['icon'] as IconData;
@@ -1106,7 +1196,7 @@ class _QuickActionsSection extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.grey.withOpacity(0.05),
+                          color: Colors.grey.withValues(alpha: 0.05),
                           blurRadius: 4,
                           offset: const Offset(0, 1),
                         ),
@@ -1117,20 +1207,27 @@ class _QuickActionsSection extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: color.withOpacity(0.1),
+                            color: color.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(icon, color: color, size: 22),
                         ),
                         const SizedBox(height: 6),
-                        Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: Colors.grey.shade700,
-                            fontWeight: FontWeight.w500,
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.grey.shade700,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
                           ),
-                          textAlign: TextAlign.center,
                         ),
                       ],
                     ),
@@ -1185,7 +1282,20 @@ class _RecentPapersList extends StatelessWidget {
       delegate: SliverChildBuilderDelegate((context, index) {
         final paper = papers[index];
 
-        return Container(
+        void openPaper() {
+          // M1: open the list filtered to this paper (Start / Continue /
+          // View Result and the premium lock all live on that card).
+          context.push(
+            Uri(
+              path: AppRoutes.examPapers,
+              queryParameters: {'paperId': paper.id},
+            ).toString(),
+          );
+        }
+
+        return GestureDetector(
+          onTap: openPaper,
+          child: Container(
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -1193,7 +1303,7 @@ class _RecentPapersList extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             boxShadow: [
               BoxShadow(
-                color: Colors.grey.withOpacity(0.05),
+                color: Colors.grey.withValues(alpha: 0.05),
                 blurRadius: 4,
                 offset: const Offset(0, 1),
               ),
@@ -1205,7 +1315,7 @@ class _RecentPapersList extends StatelessWidget {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF4F46E5).withOpacity(0.1),
+                  color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Icon(
@@ -1241,13 +1351,12 @@ class _RecentPapersList extends StatelessWidget {
                 ),
               ),
               IconButton(
-                onPressed: () {
-                  context.push(AppRoutes.examPapers);
-                },
+                onPressed: openPaper,
                 icon: const Icon(Icons.arrow_forward_ios, size: 16),
                 color: Colors.grey.shade400,
               ),
             ],
+          ),
           ),
         );
       }, childCount: papers.length),
@@ -1266,51 +1375,35 @@ class _CategoriesGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    List<Map<String, dynamic>> categories = [
+    // H6: every category is shown; premium ones are locked for free users
+    // and each tile opens the paper list filtered by its category.
+    final List<Map<String, dynamic>> categories = [
       {
-        'name': 'Past Papers',
+        'name': ExamCategories.pastPapers,
         'icon': '📄',
         'color': const Color(0xFF4F46E5),
-        'isPremium': false,
       },
       {
-        'name': 'Model Papers',
+        'name': ExamCategories.modelPapers,
         'icon': '📝',
         'color': const Color(0xFF059669),
-        'isPremium': false,
       },
       {
-        'name': 'Term Tests',
+        'name': ExamCategories.termTests,
         'icon': '📋',
         'color': const Color(0xFFD97706),
-        'isPremium': false,
+      },
+      {
+        'name': ExamCategories.practiceTests,
+        'icon': '🎯',
+        'color': const Color(0xFF7C3AED),
+      },
+      {
+        'name': ExamCategories.mockExams,
+        'icon': '🏆',
+        'color': const Color(0xFFDC2626),
       },
     ];
-
-    if (isPremium || isAdmin) {
-      categories.addAll([
-        {
-          'name': 'Practice Tests',
-          'icon': '🎯',
-          'color': const Color(0xFF7C3AED),
-          'isPremium': true,
-        },
-        {
-          'name': 'Mock Exams',
-          'icon': '🏆',
-          'color': const Color(0xFFDC2626),
-          'isPremium': true,
-        },
-      ]);
-    } else {
-      categories.add({
-        'name': 'Premium',
-        'icon': '⭐',
-        'color': const Color(0xFFD97706),
-        'isPremium': true,
-        'isLocked': true,
-      });
-    }
 
     return SliverGrid(
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -1324,23 +1417,20 @@ class _CategoriesGrid extends StatelessWidget {
         final Color color = category['color'] as Color;
         final String name = category['name'] as String;
         final String icon = category['icon'] as String;
-        final bool isPremiumCat = category['isPremium'] as bool? ?? false;
+        final bool isPremiumCat = ExamCategories.isPremiumCategory(name);
         final bool showLock = isPremiumCat && !isPremium && !isAdmin;
 
         return GestureDetector(
           onTap: () {
             if (showLock) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    '🔒 Upgrade to Premium to access this category!',
-                  ),
-                  backgroundColor: Color(0xFFD97706),
-                  duration: Duration(seconds: 2),
-                ),
-              );
+              context.push(AppRoutes.subscription);
             } else {
-              context.push(AppRoutes.examPapers);
+              context.push(
+                Uri(
+                  path: AppRoutes.examPapers,
+                  queryParameters: {'category': name},
+                ).toString(),
+              );
             }
           },
           child: Container(
@@ -1352,7 +1442,7 @@ class _CategoriesGrid extends StatelessWidget {
                   ? null
                   : [
                       BoxShadow(
-                        color: Colors.grey.withOpacity(0.08),
+                        color: Colors.grey.withValues(alpha: 0.08),
                         blurRadius: 8,
                         offset: const Offset(0, 2),
                       ),
@@ -1368,7 +1458,7 @@ class _CategoriesGrid extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: showLock
                         ? Colors.grey.shade300
-                        : color.withOpacity(0.1),
+                        : color.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Center(
@@ -1380,7 +1470,8 @@ class _CategoriesGrid extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  showLock ? '🔒 Premium' : name,
+                  name,
+                  textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
@@ -1391,7 +1482,7 @@ class _CategoriesGrid extends StatelessWidget {
                 ),
                 if (showLock)
                   Text(
-                    'Upgrade to access',
+                    '🔒 Premium',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
                   ),
               ],
@@ -1440,7 +1531,7 @@ class _PremiumBanner extends StatelessWidget {
                 Text(
                   'Unlock all papers, analytics, and more!',
                   style: TextStyle(
-                    color: Colors.white.withOpacity(0.8),
+                    color: Colors.white.withValues(alpha: 0.8),
                     fontSize: 14,
                   ),
                 ),
@@ -1491,7 +1582,7 @@ class _UploadPaperCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF059669).withOpacity(0.3),
+            color: const Color(0xFF059669).withValues(alpha: 0.3),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -1507,7 +1598,7 @@ class _UploadPaperCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.2),
+                color: Colors.white.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Icon(
@@ -1533,7 +1624,7 @@ class _UploadPaperCard extends StatelessWidget {
                   Text(
                     'Upload exam papers with CSV files',
                     style: TextStyle(
-                      color: Colors.white.withOpacity(0.8),
+                      color: Colors.white.withValues(alpha: 0.8),
                       fontSize: 13,
                     ),
                   ),

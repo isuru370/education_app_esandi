@@ -13,6 +13,7 @@ class AppRoutes {
 
   // Subscription Routes
   static const subscription = '/subscription';
+  /// Old placeholder path – now redirects to [adminManagePlans].
   static const adminAddPlan = '/admin/add-plan';
   static const chat = '/chat';
   static const adminUploadExamPaper = '/admin/upload-exam-paper';
@@ -28,4 +29,13 @@ class AppRoutes {
   static const cart = '/cart';
 
   static const orderHistory = '/order-history';
+
+  // Account
+  static const profile = '/profile';
+  static const settings = '/settings';
+  static const notifications = '/notifications';
+
+  // Admin
+  static const adminManagePlans = '/admin/plans';
+  static const adminManagePapers = '/admin/papers';
 }

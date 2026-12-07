@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../core/routes/app_routes.dart';
 import '../bloc/auth_bloc/auth_bloc.dart';
 
 class ForgotPasswordPage extends StatefulWidget {
@@ -54,7 +57,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
         child: SafeArea(
           child: BlocConsumer<AuthBloc, AuthState>(
             listener: (context, state) {
-              if (state is AuthBlocSuccess) {
+              if (state is AuthPasswordResetSent) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(state.message),
@@ -62,7 +65,12 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                     backgroundColor: Colors.green,
                   ),
                 );
-                Navigator.pop(context);
+                // C6: go back to Login (not Verify Email).
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  context.go(AppRoutes.login);
+                }
               }
 
               if (state is AuthBlocFailure) {
@@ -169,7 +177,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                           borderRadius: BorderRadius.circular(18),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFF2563EB).withOpacity(0.25),
+                              color: const Color(0xFF2563EB).withValues(alpha: 0.25),
                               blurRadius: 18,
                               offset: const Offset(0, 10),
                             ),
@@ -211,7 +219,11 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                     Center(
                       child: TextButton(
                         onPressed: () {
-                          Navigator.pop(context);
+                          if (context.canPop()) {
+                            context.pop();
+                          } else {
+                            context.go(AppRoutes.login);
+                          }
                         },
                         child: const Text(
                           'Back to Login',

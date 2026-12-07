@@ -1,8 +1,12 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/routes/app_routes.dart';
+import '../../../../core/services/auth_session.dart';
 import '../bloc/auth_bloc/auth_bloc.dart';
 
 class EmailVerificationPage extends StatefulWidget {
@@ -13,7 +17,52 @@ class EmailVerificationPage extends StatefulWidget {
 }
 
 class _EmailVerificationPageState extends State<EmailVerificationPage> {
+  static const int _resendCooldownSeconds = 60;
+
   bool _isChecking = false;
+  int _resendSecondsLeft = 0;
+  Timer? _resendTimer;
+
+  String? get _email =>
+      AuthSession.instance.user?.email ??
+      FirebaseAuth.instance.currentUser?.email;
+
+  @override
+  void initState() {
+    super.initState();
+    // A verification email was just sent on register/login, so start with
+    // the cooldown running (M10).
+    _startResendCooldown(fromInitState: true);
+  }
+
+  @override
+  void dispose() {
+    _resendTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startResendCooldown({bool fromInitState = false}) {
+    _resendTimer?.cancel();
+    if (fromInitState) {
+      // setState() is not allowed inside initState().
+      _resendSecondsLeft = _resendCooldownSeconds;
+    } else {
+      setState(() => _resendSecondsLeft = _resendCooldownSeconds);
+    }
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() {
+        _resendSecondsLeft--;
+        if (_resendSecondsLeft <= 0) {
+          _resendSecondsLeft = 0;
+          timer.cancel();
+        }
+      });
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,24 +78,8 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
         child: SafeArea(
           child: BlocConsumer<AuthBloc, AuthState>(
             listener: (context, state) {
-              if (state is AuthBlocSuccess && state.isEmailVerified) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(state.message),
-                    behavior: SnackBarBehavior.floating,
-                    backgroundColor: Colors.green,
-                  ),
-                );
-                context.go(AppRoutes.dashboard);
-              }
-
-              if (state is AuthBlocSuccess && !state.isEmailVerified) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(state.message),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
+              if (state is! AuthBlocLoading && _isChecking && mounted) {
+                setState(() => _isChecking = false);
               }
 
               if (state is AuthBlocFailure) {
@@ -70,7 +103,18 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
               }
 
               if (state is AuthAuthenticated) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Email verified successfully!'),
+                    behavior: SnackBarBehavior.floating,
+                    backgroundColor: Colors.green,
+                  ),
+                );
                 context.go(AppRoutes.dashboard);
+              }
+
+              if (state is AuthUnauthenticated) {
+                context.go(AppRoutes.login);
               }
             },
             builder: (context, state) {
@@ -85,7 +129,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                     Container(
                       padding: const EdgeInsets.all(24),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2563EB).withOpacity(0.1),
+                        color: const Color(0xFF2563EB).withValues(alpha: 0.1),
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(
@@ -141,11 +185,15 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                             color: Color(0xFF2563EB),
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            'Check your email inbox',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: Colors.grey.shade700,
+                          Flexible(
+                            child: Text(
+                              _email ?? 'Check your email inbox',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.grey.shade800,
+                              ),
                             ),
                           ),
                         ],
@@ -166,7 +214,7 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                           borderRadius: BorderRadius.circular(18),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFF2563EB).withOpacity(0.25),
+                              color: const Color(0xFF2563EB).withValues(alpha: 0.25),
                               blurRadius: 18,
                               offset: const Offset(0, 10),
                             ),
@@ -180,9 +228,14 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                                   context.read<AuthBloc>().add(
                                     const VerifyEmailSubmitted(),
                                   );
+                                  // Safety net – the listener normally resets it.
                                   Future.delayed(
-                                    const Duration(seconds: 2),
-                                    () => setState(() => _isChecking = false),
+                                    const Duration(seconds: 10),
+                                    () {
+                                      if (mounted && _isChecking) {
+                                        setState(() => _isChecking = false);
+                                      }
+                                    },
                                   );
                                 },
                           style: ElevatedButton.styleFrom(
@@ -218,18 +271,21 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
 
                     // Resend Button
                     TextButton(
-                      onPressed: isLoading
+                      onPressed: isLoading || _resendSecondsLeft > 0
                           ? null
                           : () {
                               context.read<AuthBloc>().add(
                                 const ResendVerificationEmail(),
                               );
+                              _startResendCooldown();
                             },
                       child: Text(
-                        'Resend Verification Email',
+                        _resendSecondsLeft > 0
+                            ? 'Resend email in ${_resendSecondsLeft}s'
+                            : 'Resend Verification Email',
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
-                          color: isLoading
+                          color: isLoading || _resendSecondsLeft > 0
                               ? Colors.grey.shade400
                               : const Color(0xFF2563EB),
                         ),
@@ -243,10 +299,11 @@ class _EmailVerificationPageState extends State<EmailVerificationPage> {
                       onPressed: isLoading
                           ? null
                           : () {
+                              // C6: sign out; the listener / router then
+                              // shows Login once AuthUnauthenticated arrives.
                               context.read<AuthBloc>().add(
                                 const LogoutSubmitted(),
                               );
-                              context.go(AppRoutes.login);
                             },
                       child: Text(
                         'Back to Login',
