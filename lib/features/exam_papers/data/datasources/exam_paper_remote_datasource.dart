@@ -125,11 +125,48 @@ class ExamPaperRemoteDatasource {
         });
   }
 
-  // ✅ New: Delete paper
-  Future<void> deletePaper(String paperId) async {
-    await _firestore
+  /// All papers (any status) for the admin management list (M4).
+  Future<List<ExamPaperModel>> getAllExamPapers() async {
+    final snapshot = await _firestore
         .collection('exam_papers')
-        .doc(paperId)
-        .delete();
+        .orderBy('createdAt', descending: true)
+        .get();
+
+    return snapshot.docs
+        .map((doc) => ExamPaperModel.fromFirestore(doc.id, doc.data()))
+        .toList();
+  }
+
+  /// Updates editable fields of a paper (M4).
+  Future<void> updatePaperDetails({
+    required String paperId,
+    required Map<String, dynamic> data,
+  }) async {
+    await _firestore.collection('exam_papers').doc(paperId).update({
+      ...data,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Deletes a paper together with its questions (M4).
+  /// Firestore does not delete sub-collections automatically.
+  Future<void> deletePaper(String paperId) async {
+    final paperRef = _firestore.collection('exam_papers').doc(paperId);
+    final questions = await paperRef.collection('questions').get();
+
+    // Batches are limited to 500 writes.
+    var batch = _firestore.batch();
+    var count = 0;
+    for (final doc in questions.docs) {
+      batch.delete(doc.reference);
+      count++;
+      if (count == 450) {
+        await batch.commit();
+        batch = _firestore.batch();
+        count = 0;
+      }
+    }
+    batch.delete(paperRef);
+    await batch.commit();
   }
 }

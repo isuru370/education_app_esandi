@@ -40,12 +40,36 @@ class _SplashPageState extends State<SplashPage>
     // Start animation
     _animationController.forward();
 
-    // Check auth status after 2 seconds
-    Future.delayed(const Duration(milliseconds: 2000), () {
+    // M14: start the auth check right away (no fixed 2 s wait) and only keep
+    // the splash visible for a short minimum time for the animation.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         context.read<AuthBloc>().add(const CheckAuthStatus());
       }
     });
+    Future.delayed(const Duration(milliseconds: 700), () {
+      _minTimePassed = true;
+      final pending = _pendingState;
+      if (mounted && pending != null) {
+        _route(pending);
+      }
+    });
+  }
+
+  bool _minTimePassed = false;
+  AuthState? _pendingState;
+
+  void _route(AuthState state) {
+    if (!mounted) return;
+    if (state is AuthAuthenticated) {
+      context.go(AppRoutes.dashboard);
+    } else if (state is AuthEmailVerificationRequired) {
+      context.go(AppRoutes.emailVerification);
+    } else if (state is AuthUnauthenticated) {
+      context.go(AppRoutes.login);
+    } else if (state is AuthBlocFailure) {
+      _showErrorDialog(context, state.message);
+    }
   }
 
   @override
@@ -58,22 +82,10 @@ class _SplashPageState extends State<SplashPage>
   Widget build(BuildContext context) {
     return BlocListener<AuthBloc, AuthState>(
       listener: (context, state) {
-        // ✅ Handle navigation based on auth state
-        if (state is AuthAuthenticated) {
-          // User is authenticated and email verified
-          context.go(AppRoutes.dashboard);
-        } else if (state is AuthEmailVerificationRequired) {
-          // User needs to verify email
-          context.go(AppRoutes.emailVerification);
-        } else if (state is AuthUnauthenticated) {
-          // User is not logged in
-          context.go(AppRoutes.login);
-        } else if (state is AuthBlocFailure) {
-          // Error occurred - show dialog then go to login
-          _showErrorDialog(context, state.message);
-        } else if (state is AuthBlocSuccess) {
-          // Success state - usually not needed in splash
-          // But handle it just in case
+        if (_minTimePassed) {
+          _route(state);
+        } else {
+          _pendingState = state;
         }
       },
       child: Scaffold(
@@ -101,7 +113,7 @@ class _SplashPageState extends State<SplashPage>
                           width: 120,
                           height: 120,
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.2),
+                            color: Colors.white.withValues(alpha: 0.2),
                             borderRadius: BorderRadius.circular(30),
                           ),
                           child: Image.asset(

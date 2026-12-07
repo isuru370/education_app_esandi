@@ -1,0 +1,150 @@
+rules_version = '2';
+
+// H13: roles are enforced on the SERVER, not only in the app.
+// - Nobody can make themselves admin or premium.
+// - Admin-only data can only be written by admins.
+// Test with the Rules Playground / emulator before deploying:
+//   firebase deploy --only firestore:rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return signedIn() && (
+        request.auth.token.admin == true ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.userType == 'admin')
+      );
+    }
+
+    // Only these keys change in this update.
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    // ---------------- users ----------------
+    match /users/{uid} {
+      allow read: if isSelf(uid) || isAdmin();
+
+      // Registration: always a normal, free user.
+      allow create: if isSelf(uid)
+        && request.resource.data.userType == 'user'
+        && request.resource.data.isPremium == false;
+
+      // Users may edit their profile, but never role / premium / status.
+      allow update: if isAdmin() || (
+        isSelf(uid) &&
+        !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['userType', 'isPremium', 'premiumGrantedManually', 'isActive', 'uid', 'email'])
+      );
+
+      allow delete: if isAdmin();
+
+      match /cart/{itemId} {
+        allow read, write: if isSelf(uid);
+      }
+    }
+
+    // ---------------- books ----------------
+    match /books/{bookId} {
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      // Customers may only change stock (order / cancel transactions).
+      allow update: if isAdmin() || (
+        signedIn() &&
+        onlyChanges(['stock', 'updatedAt']) &&
+        request.resource.data.stock is int &&
+        request.resource.data.stock >= 0
+      );
+    }
+
+    // ---------------- orders ----------------
+    match /orders/{orderId} {
+      allow read: if isAdmin() ||
+        (signedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.paymentStatus == 'pending';
+
+      // Customers can only cancel their own pending order.
+      allow update: if isAdmin() || (
+        signedIn() &&
+        resource.data.userId == request.auth.uid &&
+        resource.data.status == 'pending' &&
+        request.resource.data.status == 'cancelled' &&
+        onlyChanges(['status', 'updatedAt'])
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // ---------------- exam papers ----------------
+    match /exam_papers/{paperId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+
+      match /questions/{questionId} {
+        allow read: if signedIn();
+        allow write: if isAdmin();
+      }
+    }
+
+    // ---------------- exam attempts ----------------
+    match /exam_attempts/{attemptId} {
+      function attempt() {
+        return get(/databases/$(database)/documents/exam_attempts/$(attemptId)).data;
+      }
+
+      allow read: if isAdmin() ||
+        (signedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'in_progress';
+
+      // Students can only move between questions. Completing an attempt
+      // (grading) is done by the submitExam Cloud Function.
+      allow update: if signedIn()
+        && resource.data.userId == request.auth.uid
+        && resource.data.status == 'in_progress'
+        && onlyChanges(['currentQuestionIndex', 'updatedAt']);
+
+      match /answers/{questionId} {
+        allow read: if isAdmin() ||
+          (signedIn() && attempt().userId == request.auth.uid);
+        allow write: if signedIn()
+          && attempt().userId == request.auth.uid
+          && attempt().status == 'in_progress';
+      }
+    }
+
+    // ---------------- results / subscriptions (server only) ----------------
+    match /exam_results/{resultId} {
+      allow read: if isAdmin() ||
+        (signedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false; // written by Cloud Functions
+    }
+
+    match /subscriptions/{subscriptionId} {
+      allow read: if isAdmin() ||
+        (signedIn() && resource.data.uid == request.auth.uid);
+      allow write: if false; // written by Cloud Functions
+    }
+
+    // ---------------- notifications ----------------
+    match /notifications/{notificationId} {
+      allow read: if signedIn() &&
+        (resource.data.userId == request.auth.uid || resource.data.userId == 'all');
+      allow write: if isAdmin();
+    }
+  }
+}

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/datasources/exam_question_remote_datasource.dart';
 import '../../data/model/exam_question_for_exam_model.dart';
+import '../../../../core/error/error_messages.dart';
 
 class ExamAnswersPage extends StatefulWidget {
   final String paperId;
@@ -66,7 +67,7 @@ class _ExamAnswersPageState extends State<ExamAnswersPage> {
 
       setState(() {
         _isLoading = false;
-        _error = e.toString();
+        _error = friendlyErrorMessage(e);
       });
     }
   }
@@ -255,7 +256,7 @@ class _ExamAnswersPageState extends State<ExamAnswersPage> {
             padding: const EdgeInsets.all(11),
             decoration: BoxDecoration(
               color: const Color(0xFF4F46E5)
-                  .withOpacity(0.1),
+                  .withValues(alpha: 0.1),
               borderRadius:
                   BorderRadius.circular(12),
             ),
@@ -332,7 +333,7 @@ class _QuestionAnswerCard
         boxShadow: [
           BoxShadow(
             color:
-                Colors.black.withOpacity(0.04),
+                Colors.black.withValues(alpha: 0.04),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -353,7 +354,7 @@ class _QuestionAnswerCard
                 ),
                 decoration: BoxDecoration(
                   color: const Color(0xFF4F46E5)
-                      .withOpacity(0.1),
+                      .withValues(alpha: 0.1),
                   borderRadius:
                       BorderRadius.circular(8),
                 ),
@@ -431,12 +432,12 @@ class _QuestionAnswerCard
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: const Color(0xFF16A34A)
-            .withOpacity(0.08),
+            .withValues(alpha: 0.08),
         borderRadius:
             BorderRadius.circular(12),
         border: Border.all(
           color: const Color(0xFF16A34A)
-              .withOpacity(0.2),
+              .withValues(alpha: 0.2),
         ),
       ),
       child: Row(
@@ -495,12 +496,12 @@ class _QuestionAnswerCard
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: const Color(0xFF4F46E5)
-            .withOpacity(0.06),
+            .withValues(alpha: 0.06),
         borderRadius:
             BorderRadius.circular(12),
         border: Border.all(
           color: const Color(0xFF4F46E5)
-              .withOpacity(0.12),
+              .withValues(alpha: 0.12),
         ),
       ),
       child: Column(
@@ -566,14 +567,14 @@ class _OptionTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: isCorrect
             ? const Color(0xFF16A34A)
-                .withOpacity(0.08)
+                .withValues(alpha: 0.08)
             : Colors.grey.shade50,
         borderRadius:
             BorderRadius.circular(11),
         border: Border.all(
           color: isCorrect
               ? const Color(0xFF16A34A)
-                  .withOpacity(0.4)
+                  .withValues(alpha: 0.4)
               : Colors.grey.shade200,
         ),
       ),

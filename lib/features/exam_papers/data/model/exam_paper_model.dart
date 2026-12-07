@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../../../core/constants/exam_categories.dart';
+
 class ExamPaperModel {
   final String id;
   final String title;
@@ -12,6 +14,16 @@ class ExamPaperModel {
   final String status;
   final DateTime createdAt;
 
+  /// One of [ExamCategories.all]. Old papers without it are "Past Papers".
+  final String category;
+
+  /// Premium-only paper (free users see it locked) – H6.
+  final bool isPremium;
+
+  /// True if free users may NOT open this paper.
+  bool get requiresPremium =>
+      isPremium || ExamCategories.isPremiumCategory(category);
+
   const ExamPaperModel({
     required this.id,
     required this.title,
@@ -23,6 +35,8 @@ class ExamPaperModel {
     required this.createdBy,
     required this.status,
     required this.createdAt,
+    this.category = ExamCategories.pastPapers,
+    this.isPremium = false,
   });
 
   Map<String, dynamic> toFirestore() {
@@ -36,6 +50,8 @@ class ExamPaperModel {
       'createdBy': createdBy,
       'status': status,
       'createdAt': Timestamp.fromDate(createdAt),
+      'category': category,
+      'isPremium': isPremium,
     };
   }
 
@@ -58,6 +74,10 @@ class ExamPaperModel {
       createdAt: createdAt is Timestamp
           ? createdAt.toDate()
           : DateTime.now(),
+      category: (data['category'] as String?)?.isNotEmpty == true
+          ? data['category'] as String
+          : ExamCategories.pastPapers,
+      isPremium: data['isPremium'] as bool? ?? false,
     );
   }
 }

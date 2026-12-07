@@ -5,10 +5,11 @@ import {
   Transaction,
 } from "firebase-admin/firestore";
 import { setGlobalOptions } from "firebase-functions/v2";
+import { defineSecret } from "firebase-functions/params";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { onMessagePublished } from "firebase-functions/v2/pubsub";
 import { onSchedule } from "firebase-functions/v2/scheduler";
-import { google } from "googleapis";
+import type { androidpublisher_v3 } from "googleapis";
 
 // Initialize Firebase Admin
 initializeApp();
@@ -19,6 +20,9 @@ const firestore = getFirestore();
 setGlobalOptions({
   region: "asia-south1",
   maxInstances: 10,
+  // C1: the default 256 MiB was too small for this codebase at cold start.
+  memory: "512MiB",
+  timeoutSeconds: 60,
 });
 
 const PACKAGE_NAME = "com.nexorait.rank_rise_app";
@@ -62,23 +66,31 @@ interface SubscriptionPurchaseV2 {
 }
 
 // ✅ Google Auth with caching (Fix 6)
-let publisherInstance: ReturnType<typeof google.androidpublisher> | null = null;
+let publisherInstance: androidpublisher_v3.Androidpublisher | null = null;
 
-async function getAndroidPublisher() {
+async function getAndroidPublisher(): Promise<androidpublisher_v3.Androidpublisher> {
   if (publisherInstance) {
     return publisherInstance;
   }
+
+  // C1: "googleapis" is huge. Importing it at the top of the file made EVERY
+  // function (even ping / submitExam) load it on cold start, which can crash
+  // the container before any handler runs (HTTP 500/503). Load it only when
+  // a subscription function really needs it.
+  const googleapis: any = await import("googleapis");
+  const google = googleapis.google ?? googleapis.default?.google;
 
   const auth = new google.auth.GoogleAuth({
     scopes: ["https://www.googleapis.com/auth/androidpublisher"],
   });
 
-  publisherInstance = google.androidpublisher({
+  const publisher: androidpublisher_v3.Androidpublisher = google.androidpublisher({
     version: "v3",
     auth,
   });
+  publisherInstance = publisher;
 
-  return publisherInstance;
+  return publisher;
 }
 
 // ✅ Helper functions
@@ -840,3 +852,85 @@ export const submitExam = onCall(async (request) => {
     throw new HttpsError("internal", "Failed to submit exam.");
   }
 });
+
+
+// ============================================================
+// AI ASSISTANT (H3)
+// The Gemini key lives on the server as a secret, so it can not be
+// extracted from the app. Set it once with:
+//   firebase functions:secrets:set GEMINI_API_KEY
+// ============================================================
+
+const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
+const GEMINI_MODEL = "gemini-2.5-flash";
+
+interface ChatTurn {
+  role: "user" | "model";
+  text: string;
+}
+
+export const askAI = onCall(
+  { secrets: [GEMINI_API_KEY], timeoutSeconds: 120 },
+  async (request) => {
+    if (!request.auth?.uid) {
+      throw new HttpsError("unauthenticated", "Please log in to use the AI Assistant.");
+    }
+
+    const message = String(request.data?.message ?? "").trim();
+    if (!message) {
+      throw new HttpsError("invalid-argument", "Please type a question.");
+    }
+    if (message.length > 4000) {
+      throw new HttpsError("invalid-argument", "Your question is too long.");
+    }
+
+    const rawHistory: unknown[] = Array.isArray(request.data?.history) ?
+      request.data.history : [];
+    const history: ChatTurn[] = rawHistory
+      .slice(-20)
+      .map((h: any) => ({
+        role: h?.role === "model" ? "model" : "user",
+        text: String(h?.text ?? "").slice(0, 4000),
+      }))
+      .filter((h: ChatTurn) => h.text.length > 0) as ChatTurn[];
+
+    const contents = [...history, { role: "user", text: message }].map((t) => ({
+      role: t.role,
+      parts: [{ text: t.text }],
+    }));
+
+    const url = "https://generativelanguage.googleapis.com/v1beta/models/" +
+      `${GEMINI_MODEL}:generateContent`;
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": GEMINI_API_KEY.value(),
+      },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{
+            text: "You are Rank Rise, a friendly study assistant for school " +
+              "students in Sri Lanka. Explain simply and step by step.",
+          }],
+        },
+        contents,
+        generationConfig: { temperature: 0.7, maxOutputTokens: 2048 },
+      }),
+    });
+
+    if (!response.ok) {
+      console.error("Gemini error", response.status, await response.text());
+      throw new HttpsError("unavailable", "The AI Assistant is busy. Please try again.");
+    }
+
+    const json: any = await response.json();
+    const text: string = (json?.candidates?.[0]?.content?.parts ?? [])
+      .map((p: any) => p?.text ?? "")
+      .join("")
+      .trim();
+
+    return { text: text || "Sorry, I could not answer that. Please try again." };
+  },
+);

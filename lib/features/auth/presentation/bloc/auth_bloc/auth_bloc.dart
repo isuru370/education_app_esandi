@@ -2,6 +2,8 @@ import 'package:equatable/equatable.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../../core/error/error_messages.dart';
+import '../../../../../core/services/auth_session.dart';
 import '../../../data/model/auth_user_model.dart';
 import '../../../domain/usecase/check_auth_status_usecase.dart';
 import '../../../domain/usecase/forgot_password_usecase.dart';
@@ -89,16 +91,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
           ),
         );
       }
-
-      emit(
-        const AuthBlocSuccess(
-          message: 'Registration successful! Please verify your email.',
-        ),
-      );
-    } on Exception catch (e) {
-      emit(AuthBlocFailure(e.toString()));
     } catch (e) {
-      emit(AuthBlocFailure(e.toString()));
+      emit(AuthBlocFailure(friendlyErrorMessage(e)));
     }
   }
 
@@ -125,27 +119,15 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         return;
       }
 
+      // C3: emit ONLY the final state. A following AuthBlocSuccess used to
+      // replace AuthAuthenticated, so the dashboard lost the role/premium.
       if (isVerified) {
         emit(AuthAuthenticated(user: user));
-        emit(
-          const AuthBlocSuccess(
-            message: 'Login successful!',
-            isEmailVerified: true,
-          ),
-        );
       } else {
         emit(AuthEmailVerificationRequired(email: user.email, user: user));
-        emit(
-          const AuthBlocSuccess(
-            message: 'Please verify your email first.',
-            isEmailVerified: false,
-          ),
-        );
       }
-    } on Exception catch (e) {
-      emit(AuthBlocFailure(e.toString()));
     } catch (e) {
-      emit(AuthBlocFailure(e.toString()));
+      emit(AuthBlocFailure(friendlyErrorMessage(e)));
     }
   }
 
@@ -161,15 +143,14 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     try {
       await forgotPasswordUsecase(event.email);
 
+      // C6: dedicated state, so no page treats it as "go to verify email".
       emit(
-        const AuthBlocSuccess(
-          message: 'Password reset email sent! Please check your inbox.',
+        const AuthPasswordResetSent(
+          message: 'Password reset link sent! Please check your inbox.',
         ),
       );
-    } on Exception catch (e) {
-      emit(AuthBlocFailure(e.toString()));
     } catch (e) {
-      emit(AuthBlocFailure(e.toString()));
+      emit(AuthBlocFailure(friendlyErrorMessage(e)));
     }
   }
 
@@ -194,13 +175,6 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         } else {
           emit(const AuthUnauthenticated());
         }
-
-        emit(
-          const AuthBlocSuccess(
-            message: 'Email verified successfully!',
-            isEmailVerified: true,
-          ),
-        );
       } else {
         emit(
           const AuthBlocFailure(
@@ -208,10 +182,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
           ),
         );
       }
-    } on Exception catch (e) {
-      emit(AuthBlocFailure(e.toString()));
     } catch (e) {
-      emit(AuthBlocFailure(e.toString()));
+      emit(AuthBlocFailure(friendlyErrorMessage(e)));
     }
   }
 
@@ -239,25 +211,11 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
       if (isVerified) {
         emit(AuthAuthenticated(user: user));
-        emit(
-          const AuthBlocSuccess(
-            message: 'Google Sign In successful!',
-            isEmailVerified: true,
-          ),
-        );
       } else {
         emit(AuthEmailVerificationRequired(email: user.email, user: user));
-        emit(
-          const AuthBlocSuccess(
-            message: 'Please verify your email.',
-            isEmailVerified: false,
-          ),
-        );
       }
-    } on Exception catch (e) {
-      emit(AuthBlocFailure(e.toString()));
     } catch (e) {
-      emit(AuthBlocFailure(e.toString()));
+      emit(AuthBlocFailure(friendlyErrorMessage(e)));
     }
   }
 
@@ -307,12 +265,11 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
     try {
       await logoutUsecase();
+      // C4/C6: AuthUnauthenticated is the final state. The router redirect
+      // (see app_router.dart) sends the user to Login and clears the stack.
       emit(const AuthUnauthenticated());
-      emit(const AuthBlocSuccess(message: 'Logged out successfully'));
-    } on Exception catch (e) {
-      emit(AuthBlocFailure(e.toString()));
     } catch (e) {
-      emit(AuthBlocFailure(e.toString()));
+      emit(AuthBlocFailure(friendlyErrorMessage(e)));
     }
   }
 
@@ -332,10 +289,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
           message: 'Verification email resent. Please check your inbox.',
         ),
       );
-    } on Exception catch (e) {
-      emit(AuthBlocFailure(e.toString()));
     } catch (e) {
-      emit(AuthBlocFailure(e.toString()));
+      emit(AuthBlocFailure(friendlyErrorMessage(e)));
     }
   }
 
@@ -358,15 +313,27 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       // ✅ Get updated user with premium status
       final user = await getCurrentUserUsecase(withPremium: true);
 
+      emit(const AuthBlocSuccess(message: 'Profile updated successfully!'));
+
       if (user != null) {
         emit(AuthAuthenticated(user: user));
       }
-
-      emit(const AuthBlocSuccess(message: 'Profile updated successfully!'));
-    } on Exception catch (e) {
-      emit(AuthBlocFailure(e.toString()));
     } catch (e) {
-      emit(AuthBlocFailure(e.toString()));
+      emit(AuthBlocFailure(friendlyErrorMessage(e)));
+    }
+  }
+
+  /// Keep [AuthSession] in sync with the latest known user.
+  @override
+  void onChange(Change<AuthState> change) {
+    super.onChange(change);
+    final next = change.nextState;
+    if (next is AuthAuthenticated) {
+      AuthSession.instance.setUser(next.user);
+    } else if (next is AuthEmailVerificationRequired) {
+      AuthSession.instance.setUser(next.user);
+    } else if (next is AuthUnauthenticated) {
+      AuthSession.instance.clear();
     }
   }
 

@@ -8,6 +8,8 @@ import '../../../data/datasources/cart_remote_datasource.dart';
 import '../../../data/model/book_model.dart';
 import '../../widgets/book_card.dart';
 import 'book_details_page.dart';
+import '../../../../../core/constants/book_subjects.dart';
+import '../../../../../core/error/error_messages.dart';
 
 class BookShopPage extends StatefulWidget {
   const BookShopPage({super.key});
@@ -32,14 +34,8 @@ class _BookShopPageState extends State<BookShopPage> {
 
   // Category filter
   String _selectedCategory = 'All';
-  final List<String> _categories = [
-    'All',
-    'Mathematics',
-    'Science',
-    'English',
-    'History',
-    'Arts',
-  ];
+  // M3: same list the admin picks from when adding a book.
+  final List<String> _categories = ['All', ...BookSubjects.all];
 
   @override
   void initState() {
@@ -74,7 +70,7 @@ class _BookShopPageState extends State<BookShopPage> {
 
       setState(() {
         _isLoading = false;
-        _error = e.toString();
+        _error = friendlyErrorMessage(e);
       });
     }
   }
@@ -138,7 +134,7 @@ class _BookShopPageState extends State<BookShopPage> {
       // Category filter
       final matchesCategory =
           _selectedCategory == 'All' ||
-          book.subject.toLowerCase().contains(_selectedCategory.toLowerCase());
+          BookSubjects.matches(book.subject, _selectedCategory);
 
       return matchesSearch && matchesCategory;
     }).toList();
@@ -218,7 +214,7 @@ class _BookShopPageState extends State<BookShopPage> {
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: Colors.grey.withOpacity(0.08),
+              color: Colors.grey.withValues(alpha: 0.08),
               blurRadius: 8,
               offset: const Offset(0, 2),
             ),

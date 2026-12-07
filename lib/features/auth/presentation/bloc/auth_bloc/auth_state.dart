@@ -15,17 +15,25 @@ final class AuthBlocLoading extends AuthState {
   const AuthBlocLoading();
 }
 
+/// A plain "it worked" message (e.g. profile updated).
+/// It never means "navigate somewhere" – navigation uses the dedicated
+/// states below (C3, C6).
 final class AuthBlocSuccess extends AuthState {
   final String message;
-  final bool isEmailVerified;
 
-  const AuthBlocSuccess({
-    required this.message,
-    this.isEmailVerified = false,
-  });
+  const AuthBlocSuccess({required this.message});
 
   @override
-  List<Object?> get props => [message, isEmailVerified];
+  List<Object?> get props => [message];
+}
+
+final class AuthPasswordResetSent extends AuthState {
+  final String message;
+
+  const AuthPasswordResetSent({required this.message});
+
+  @override
+  List<Object?> get props => [message];
 }
 
 final class AuthBlocFailure extends AuthState {

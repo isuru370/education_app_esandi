@@ -1,8 +1,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../../core/error/error_messages.dart';
 import '../../../data/datasources/cart_remote_datasource.dart';
 import '../../../data/model/book_model.dart';
+import '../../../data/model/cart_item_model.dart';
+import 'checkout_page.dart';
 
 class BookDetailsPage extends StatefulWidget {
   final BookModel book;
@@ -96,7 +99,10 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
 
       if (!mounted) return;
 
-      _showMessage(_cleanError(e), isError: true);
+      _showMessage(
+        friendlyErrorMessage(e, fallback: 'Could not add the book to cart.'),
+        isError: true,
+      );
     } finally {
       if (!mounted) return;
 
@@ -110,14 +116,34 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
   // BUY NOW
   // ============================================================
 
+  /// H8: go straight to checkout with only this book (cart untouched).
   void _buyNow() {
-    /*
-      Checkout functionality
-      Step 9දී connect කරමු.
-    */
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      _showMessage('Please login first.', isError: true);
+      return;
+    }
+    if (widget.book.stock <= 0) {
+      _showMessage('This book is out of stock.', isError: true);
+      return;
+    }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Checkout functionality coming next.')),
+    final book = widget.book;
+    final item = CartItemModel(
+      id: book.id,
+      userId: user.uid,
+      bookId: book.id,
+      title: book.title,
+      author: book.author,
+      imageUrl: book.imageUrl,
+      price: book.price,
+      quantity: _quantity,
+    );
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CheckoutPage(directItems: [item]),
+      ),
     );
   }
 
@@ -137,15 +163,6 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
     );
   }
 
-  String _cleanError(Object error) {
-    final message = error.toString();
-
-    if (message.startsWith('Exception: ')) {
-      return message.substring(11);
-    }
-
-    return message;
-  }
 
   // ============================================================
   // BUILD
@@ -185,9 +202,24 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
             _buildDescription(),
             const SizedBox(height: 20),
             if (isAvailable) _buildPurchaseSection() else _buildOutOfStock(),
-            const SizedBox(height: 20),
-            _buildActionButtons(isAvailable),
           ],
+        ),
+      ),
+      // L5: buttons are always visible at the bottom.
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.06),
+                blurRadius: 10,
+                offset: const Offset(0, -2),
+              ),
+            ],
+          ),
+          child: _buildActionButtons(isAvailable),
         ),
       ),
     );
@@ -209,7 +241,7 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
           borderRadius: BorderRadius.circular(18),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.08),
+              color: Colors.black.withValues(alpha: 0.08),
               blurRadius: 15,
               offset: const Offset(0, 5),
             ),
@@ -422,9 +454,9 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.red.withOpacity(0.06),
+        color: Colors.red.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.red.withOpacity(0.15)),
+        border: Border.all(color: Colors.red.withValues(alpha: 0.15)),
       ),
       child: const Row(
         children: [
@@ -446,10 +478,10 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
   // ============================================================
 
   Widget _buildActionButtons(bool isAvailable) {
-    return Column(
+    return Row(
       children: [
-        SizedBox(
-          width: double.infinity,
+        Expanded(
+          child: SizedBox(
           height: 52,
           child: ElevatedButton.icon(
             onPressed: isAvailable && !_isAddingToCart ? _addToCart : null,
@@ -477,10 +509,11 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ),
+          ),
         ),
-        const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
+        const SizedBox(width: 12),
+        Expanded(
+          child: SizedBox(
           height: 52,
           child: OutlinedButton.icon(
             onPressed: isAvailable && !_isAddingToCart
@@ -500,6 +533,7 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
               'Buy Now',
               style: TextStyle(fontWeight: FontWeight.w600),
             ),
+          ),
           ),
         ),
       ],
@@ -522,7 +556,7 @@ class _InfoBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xFF4F46E5).withOpacity(0.08),
+        color: const Color(0xFF4F46E5).withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
@@ -601,7 +635,7 @@ class _QuantityButton extends StatelessWidget {
         width: 40,
         height: 40,
         decoration: BoxDecoration(
-          color: const Color(0xFF4F46E5).withOpacity(0.08),
+          color: const Color(0xFF4F46E5).withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Icon(icon, size: 20, color: const Color(0xFF4F46E5)),

@@ -6,6 +6,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 
 import '../../../data/datasources/book_remote_datasource.dart';
 import '../../../data/model/book_model.dart';
+import '../../../../../core/constants/book_subjects.dart';
 
 class AdminEditBookPage extends StatefulWidget {
   final BookModel book;
@@ -301,12 +302,31 @@ class _AdminEditBookPageState
 
             const SizedBox(height: 12),
 
-            _buildTextField(
-              controller:
-                  _subjectController,
-              label: 'Subject',
-              icon:
-                  Icons.subject_outlined,
+            DropdownButtonFormField<String>(
+              value: BookSubjects.all.contains(_subjectController.text)
+                  ? _subjectController.text
+                  : null,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: 'Subject',
+                prefixIcon: const Icon(Icons.subject_outlined),
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              // M3: pick from the same list the shop filter uses.
+              items: BookSubjects.all
+                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                  .toList(),
+              onChanged: (value) {
+                setState(() {
+                  _subjectController.text = value ?? '';
+                });
+              },
+              validator: (value) =>
+                  value == null ? 'Please select a subject' : null,
             ),
 
             const SizedBox(height: 14),

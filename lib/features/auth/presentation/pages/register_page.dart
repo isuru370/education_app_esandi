@@ -19,15 +19,18 @@ class _RegisterPageState extends State<RegisterPage> {
   final _fullNameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
   final _phoneController = TextEditingController();
   DateTime? _selectedBirthday;
   bool _obscurePassword = true;
+  bool _obscureConfirm = true;
 
   @override
   void dispose() {
     _fullNameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     _phoneController.dispose();
     super.dispose();
   }
@@ -38,7 +41,7 @@ class _RegisterPageState extends State<RegisterPage> {
         RegisterSubmitted(
           fullName: _fullNameController.text.trim(),
           email: _emailController.text.trim(),
-          password: _passwordController.text.trim(),
+          password: _passwordController.text,
           phoneNumber: _phoneController.text.trim().isEmpty
               ? null
               : _phoneController.text.trim(),
@@ -91,12 +94,12 @@ class _RegisterPageState extends State<RegisterPage> {
           width: double.infinity,
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.86),
+            color: Colors.white.withValues(alpha: 0.86),
             borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: Colors.white.withOpacity(0.4)),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.4)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.08),
+                color: Colors.black.withValues(alpha: 0.08),
                 blurRadius: 30,
                 offset: const Offset(0, 18),
               ),
@@ -122,20 +125,6 @@ class _RegisterPageState extends State<RegisterPage> {
         child: SafeArea(
           child: BlocConsumer<AuthBloc, AuthState>(
             listener: (context, state) {
-              if (state is AuthBlocSuccess) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(state.message),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-                if (state.isEmailVerified) {
-                  context.go(AppRoutes.dashboard);
-                } else {
-                  context.go(AppRoutes.emailVerification);
-                }
-              }
-
               if (state is AuthBlocFailure) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
@@ -179,7 +168,7 @@ class _RegisterPageState extends State<RegisterPage> {
                               BoxShadow(
                                 color: const Color(
                                   0xFF2563EB,
-                                ).withOpacity(0.22),
+                                ).withValues(alpha: 0.22),
                                 blurRadius: 22,
                                 offset: const Offset(0, 12),
                               ),
@@ -307,8 +296,47 @@ class _RegisterPageState extends State<RegisterPage> {
                                     if (value == null || value.isEmpty) {
                                       return 'Please enter your password';
                                     }
-                                    if (value.length < 6) {
-                                      return 'Password must be at least 6 characters';
+                                    if (value.length < 8) {
+                                      return 'Password must be at least 8 characters';
+                                    }
+                                    if (!RegExp(r'[A-Za-z]').hasMatch(value) ||
+                                        !RegExp(r'[0-9]').hasMatch(value)) {
+                                      return 'Use both letters and numbers';
+                                    }
+                                    return null;
+                                  },
+                                ),
+                                const SizedBox(height: 16),
+
+                                // Confirm Password (M9)
+                                TextFormField(
+                                  controller: _confirmPasswordController,
+                                  obscureText: _obscureConfirm,
+                                  decoration:
+                                      _inputDecoration(
+                                        label: 'Confirm Password',
+                                        icon: Icons.lock_outline_rounded,
+                                      ).copyWith(
+                                        suffixIcon: IconButton(
+                                          onPressed: () {
+                                            setState(() {
+                                              _obscureConfirm = !_obscureConfirm;
+                                            });
+                                          },
+                                          icon: Icon(
+                                            _obscureConfirm
+                                                ? Icons.visibility_off
+                                                : Icons.visibility,
+                                            color: const Color(0xFF64748B),
+                                          ),
+                                        ),
+                                      ),
+                                  validator: (value) {
+                                    if (value == null || value.isEmpty) {
+                                      return 'Please confirm your password';
+                                    }
+                                    if (value != _passwordController.text) {
+                                      return 'Passwords do not match';
                                     }
                                     return null;
                                   },
@@ -413,7 +441,7 @@ class _RegisterPageState extends State<RegisterPage> {
                                         BoxShadow(
                                           color: const Color(
                                             0xFF2563EB,
-                                          ).withOpacity(0.25),
+                                          ).withValues(alpha: 0.25),
                                           blurRadius: 18,
                                           offset: const Offset(0, 10),
                                         ),
@@ -547,7 +575,11 @@ class _RegisterPageState extends State<RegisterPage> {
                                     ),
                                     TextButton(
                                       onPressed: () {
-                                        context.go(AppRoutes.login);
+                                        if (context.canPop()) {
+                                          context.pop();
+                                        } else {
+                                          context.go(AppRoutes.login);
+                                        }
                                       },
                                       child: const Text(
                                         'Login',

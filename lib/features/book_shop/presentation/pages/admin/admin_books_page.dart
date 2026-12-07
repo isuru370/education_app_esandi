@@ -258,6 +258,8 @@ class _AdminBooksPageState extends State<AdminBooksPage> {
         },
         decoration: InputDecoration(
           hintText: 'Search books...',
+          // L8: grey hint so it does not look like typed text.
+          hintStyle: TextStyle(color: Colors.grey.shade500),
           prefixIcon: const Icon(Icons.search_rounded),
           suffixIcon: _searchQuery.isNotEmpty
               ? IconButton(
@@ -444,7 +446,7 @@ class _BookManagementCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -562,6 +564,17 @@ class _BookManagementCard extends StatelessWidget {
                   }
                 },
                 itemBuilder: (context) => [
+                  // H10: the Edit item was missing, so Edit Book never opened.
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: Row(
+                      children: [
+                        Icon(Icons.edit_outlined, size: 20),
+                        SizedBox(width: 10),
+                        Text('Edit'),
+                      ],
+                    ),
+                  ),
                   PopupMenuItem(
                     value: 'status',
                     child: Row(
@@ -622,9 +635,12 @@ class _BookManagementCard extends StatelessWidget {
               child: Image.network(
                 book.imageUrl!,
                 fit: BoxFit.cover,
+                // L4: same placeholder as "no cover" instead of a
+                // broken-image icon.
                 errorBuilder: (context, error, stackTrace) {
                   return const Icon(
-                    Icons.broken_image_outlined,
+                    Icons.menu_book_outlined,
+                    size: 38,
                     color: Colors.grey,
                   );
                 },
@@ -704,8 +720,8 @@ class _StatusBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: isActive
-            ? const Color(0xFF16A34A).withOpacity(0.1)
-            : Colors.red.withOpacity(0.1),
+            ? const Color(0xFF16A34A).withValues(alpha: 0.1)
+            : Colors.red.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(

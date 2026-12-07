@@ -1,5 +1,8 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+
+import '../services/auth_session.dart';
 
 import '../../features/auth/presentation/pages/email_verification_page.dart';
 import '../../features/auth/presentation/pages/forgot_password_page.dart';
@@ -17,12 +20,49 @@ import '../../features/exam_papers/presentation/pages/exam_history_page.dart';
 import '../../features/exam_papers/presentation/pages/exam_papers_page.dart';
 import '../../features/exam_papers/presentation/pages/upload_exam_paper_page.dart';
 import '../../features/splash/presentation/splash_page.dart';
-import '../../features/subscription/presentation/pages/admin/admin_add_plan_page.dart';
+import '../../features/account/presentation/notifications_page.dart';
+import '../../features/account/presentation/profile_page.dart';
+import '../../features/account/presentation/settings_page.dart';
+import '../../features/exam_papers/presentation/pages/admin/admin_manage_papers_page.dart';
+import '../../features/subscription/presentation/pages/admin/admin_manage_plans_page.dart';
 import '../../features/subscription/presentation/pages/user/subscription_page.dart';
 import 'app_routes.dart';
 
+/// Pages that can be opened without being signed in.
+const Set<String> _publicRoutes = {
+  AppRoutes.splash,
+  AppRoutes.login,
+  AppRoutes.register,
+  AppRoutes.forgotPassword,
+};
+
+/// Route guard (H13, C4).
+/// - Signed-out users can only see the public pages. Because the router
+///   listens to [AuthSession], logging out from anywhere sends the user to
+///   Login and clears the back stack.
+/// - `/admin/...` pages need an admin profile.
+/// NOTE: this is only the UI side. The real protection is in
+/// `firestore.rules` (users cannot make themselves admin/premium).
+String? _guard(BuildContext context, GoRouterState state) {
+  final location = state.matchedLocation;
+  if (_publicRoutes.contains(location)) return null;
+
+  final firebaseUser = FirebaseAuth.instance.currentUser;
+  if (firebaseUser == null || !AuthSession.instance.isLoggedIn) {
+    // Splash restores the session on app start.
+    return firebaseUser == null ? AppRoutes.login : AppRoutes.splash;
+  }
+
+  if (location.startsWith('/admin') && !AuthSession.instance.isAdmin) {
+    return AppRoutes.dashboard;
+  }
+  return null;
+}
+
 final GoRouter appRouter = GoRouter(
   initialLocation: AppRoutes.splash,
+  refreshListenable: AuthSession.instance,
+  redirect: _guard,
 
   routes: [
     // ============================================================
@@ -72,9 +112,38 @@ final GoRouter appRouter = GoRouter(
       builder: (_, __) => const SubscriptionPage(),
     ),
     GoRoute(
+      path: AppRoutes.adminManagePlans,
+      name: 'adminManagePlans',
+      builder: (_, __) => const AdminManagePlansPage(),
+    ),
+    // H11: old empty "Add Plan" placeholder now goes to Manage Plans.
+    GoRoute(
       path: AppRoutes.adminAddPlan,
-      name: 'adminAddPlan',
-      builder: (_, __) => const AdminAddPlanPage(),
+      redirect: (_, __) => AppRoutes.adminManagePlans,
+    ),
+    GoRoute(
+      path: AppRoutes.adminManagePapers,
+      name: 'adminManagePapers',
+      builder: (_, __) => const AdminManagePapersPage(),
+    ),
+
+    // ============================================================
+    // ACCOUNT ROUTES (M2, M15)
+    // ============================================================
+    GoRoute(
+      path: AppRoutes.profile,
+      name: 'profile',
+      builder: (_, __) => const ProfilePage(),
+    ),
+    GoRoute(
+      path: AppRoutes.settings,
+      name: 'settings',
+      builder: (_, __) => const SettingsPage(),
+    ),
+    GoRoute(
+      path: AppRoutes.notifications,
+      name: 'notifications',
+      builder: (_, __) => const NotificationsPage(),
     ),
 
     // ============================================================
@@ -89,7 +158,10 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: AppRoutes.examPapers,
       name: 'examPapers',
-      builder: (_, __) => const ExamPapersPage(),
+      builder: (_, state) => ExamPapersPage(
+        category: state.uri.queryParameters['category'],
+        paperId: state.uri.queryParameters['paperId'],
+      ),
     ),
 
     GoRoute(

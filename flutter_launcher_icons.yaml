@@ -18,17 +18,13 @@ flutter_launcher_icons:
   # desaturate_tinted_to_grayscale_ios: true
   # background_color_ios: "#ffffff"
 
+  # L9: web / windows / macos pointed to "path/to/image.png" (template
+  # placeholders) – turned off because this app only ships Android and iOS.
   web:
-    generate: true
-    image_path: "path/to/image.png"
-    background_color: "#hexcode"
-    theme_color: "#hexcode"
+    generate: false
 
   windows:
-    generate: true
-    image_path: "path/to/image.png"
-    icon_size: 48 # min:48, max:256, default: 48
+    generate: false
 
   macos:
-    generate: true
-    image_path: "path/to/image.png"
+    generate: false

@@ -1,5 +1,10 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../../core/error/error_messages.dart';
+import '../../../../../core/routes/app_routes.dart';
+import '../../../../../core/services/auth_session.dart';
 
 import '../../../data/datasources/cart_remote_datasource.dart';
 import '../../../data/datasources/order_remote_datasource.dart';
@@ -7,7 +12,11 @@ import '../../../data/model/cart_item_model.dart';
 import '../../../data/model/order_model.dart';
 
 class CheckoutPage extends StatefulWidget {
-  const CheckoutPage({super.key});
+  /// H8 "Buy Now": order exactly these items without using the cart.
+  /// When null, the user's cart is ordered.
+  final List<CartItemModel>? directItems;
+
+  const CheckoutPage({super.key, this.directItems});
 
   @override
   State<CheckoutPage> createState() =>
@@ -38,6 +47,9 @@ class _CheckoutPageState
   bool _isLoading = true;
   bool _isPlacingOrder = false;
 
+  /// H9: chosen payment method ('cod' or 'bank_transfer').
+  String _paymentMethod = 'cod';
+
   // Change this later according to your delivery policy.
   final double _deliveryFee = 300;
 
@@ -55,6 +67,10 @@ class _CheckoutPageState
   @override
   void initState() {
     super.initState();
+    // L6: pre-fill delivery details from the profile.
+    final profile = AuthSession.instance.user;
+    _nameController.text = profile?.fullName ?? '';
+    _phoneController.text = profile?.phoneNumber ?? '';
     _loadCart();
   }
 
@@ -86,10 +102,10 @@ class _CheckoutPageState
     }
 
     try {
-      final items =
+      final items = widget.directItems ??
           await _cartDatasource.getCart(
-        user.uid,
-      );
+            user.uid,
+          );
 
       if (!mounted) return;
 
@@ -163,6 +179,8 @@ class _CheckoutPageState
         deliveryAddress:
             _addressController.text.trim(),
         deliveryFee: _deliveryFee,
+        paymentMethod: _paymentMethod,
+        directItems: widget.directItems,
       );
 
       debugPrint(
@@ -186,7 +204,10 @@ class _CheckoutPageState
       if (!mounted) return;
 
       _showMessage(
-        _cleanError(e),
+        friendlyErrorMessage(
+          e,
+          fallback: 'Could not place your order. Please try again.',
+        ),
         isError: true,
       );
     } finally {
@@ -224,7 +245,7 @@ class _CheckoutPageState
                 decoration: BoxDecoration(
                   color: const Color(
                     0xFF16A34A,
-                  ).withOpacity(0.1),
+                  ).withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
@@ -264,7 +285,7 @@ class _CheckoutPageState
               const SizedBox(height: 12),
 
               Text(
-                'Order ID',
+                'Order number',
                 style: TextStyle(
                   fontSize: 12,
                   color:
@@ -275,7 +296,7 @@ class _CheckoutPageState
               const SizedBox(height: 3),
 
               Text(
-                order.id,
+                order.displayNumber,
                 textAlign:
                     TextAlign.center,
                 style: const TextStyle(
@@ -298,6 +319,30 @@ class _CheckoutPageState
                 ),
               ),
 
+              const SizedBox(height: 6),
+
+              Text(
+                'Payment: ${order.paymentMethodLabel}',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Colors.grey.shade700,
+                ),
+              ),
+
+              if (order.paymentMethod == 'bank_transfer') ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Please transfer the total and send the receipt with '
+                  'order number ${order.displayNumber}. We will confirm '
+                  'your order after the payment is received.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+              ],
+
               const SizedBox(height: 20),
 
               SizedBox(
@@ -318,7 +363,7 @@ class _CheckoutPageState
                         Colors.white,
                   ),
                   child: const Text(
-                    'Done',
+                    'View My Orders',
                   ),
                 ),
               ),
@@ -330,7 +375,11 @@ class _CheckoutPageState
 
     if (!mounted) return;
 
-    Navigator.of(context).pop(true);
+    // L6: go to My Orders (not back to an empty cart). Back from there
+    // returns to the dashboard.
+    final router = GoRouter.of(context);
+    router.go(AppRoutes.dashboard);
+    router.push(AppRoutes.orderHistory);
   }
 
   // ============================================================
@@ -409,6 +458,16 @@ class _CheckoutPageState
             const SizedBox(height: 12),
 
             _buildOrderItems(),
+
+            const SizedBox(height: 24),
+
+            _buildSectionTitle(
+              'Payment Method',
+            ),
+
+            const SizedBox(height: 12),
+
+            _buildPaymentMethods(),
 
             const SizedBox(height: 24),
 
@@ -691,6 +750,88 @@ class _CheckoutPageState
   // PRICE SUMMARY
   // ============================================================
 
+  // ============================================================
+  // PAYMENT METHOD (H9)
+  // ============================================================
+
+  Widget _buildPaymentMethods() {
+    Widget option({
+      required String value,
+      required String title,
+      required String subtitle,
+      required IconData icon,
+    }) {
+      final selected = _paymentMethod == value;
+      return InkWell(
+        onTap: () => setState(() => _paymentMethod = value),
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected
+                  ? const Color(0xFF4F46E5)
+                  : Colors.grey.shade200,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, color: const Color(0xFF4F46E5)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                selected
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_off,
+                color: selected
+                    ? const Color(0xFF4F46E5)
+                    : Colors.grey.shade400,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        option(
+          value: 'cod',
+          title: 'Cash on Delivery',
+          subtitle: 'Pay when the books arrive',
+          icon: Icons.payments_outlined,
+        ),
+        option(
+          value: 'bank_transfer',
+          title: 'Bank Transfer',
+          subtitle: 'We confirm the order after the payment is received',
+          icon: Icons.account_balance_outlined,
+        ),
+      ],
+    );
+  }
+
   Widget _buildPriceSummary() {
     return Container(
       padding:
@@ -897,17 +1038,5 @@ class _CheckoutPageState
                   ),
       ),
     );
-  }
-
-  String _cleanError(Object error) {
-    final message = error.toString();
-
-    if (message.startsWith(
-      'Exception: ',
-    )) {
-      return message.substring(11);
-    }
-
-    return message;
   }
 }

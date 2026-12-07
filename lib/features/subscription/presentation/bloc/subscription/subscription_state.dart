@@ -56,3 +56,13 @@ final class SubscriptionFailure extends SubscriptionState {
   @override
   List<Object?> get props => [message];
 }
+
+/// A neutral message for the user (e.g. "no purchase to restore").
+final class SubscriptionInfo extends SubscriptionState {
+  final String message;
+
+  const SubscriptionInfo(this.message);
+
+  @override
+  List<Object?> get props => [message];
+}

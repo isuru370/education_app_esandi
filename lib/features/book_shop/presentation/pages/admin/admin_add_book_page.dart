@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../data/datasources/book_remote_datasource.dart';
+import '../../../../../core/constants/book_subjects.dart';
 
 class AdminAddBookPage extends StatefulWidget {
   const AdminAddBookPage({super.key});
@@ -253,11 +254,31 @@ class _AdminAddBookPageState extends State<AdminAddBookPage> {
 
             const SizedBox(height: 12),
 
-            _buildTextField(
-              controller: _subjectController,
-              label: 'Subject',
-              hint: 'e.g. Mathematics',
-              icon: Icons.subject_outlined,
+            DropdownButtonFormField<String>(
+              value: BookSubjects.all.contains(_subjectController.text)
+                  ? _subjectController.text
+                  : null,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: 'Subject',
+                prefixIcon: const Icon(Icons.subject_outlined),
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              // M3: pick from the same list the shop filter uses.
+              items: BookSubjects.all
+                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                  .toList(),
+              onChanged: (value) {
+                setState(() {
+                  _subjectController.text = value ?? '';
+                });
+              },
+              validator: (value) =>
+                  value == null ? 'Please select a subject' : null,
             ),
 
             const SizedBox(height: 14),

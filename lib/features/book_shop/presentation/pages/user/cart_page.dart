@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../data/datasources/cart_remote_datasource.dart';
 import '../../../data/model/cart_item_model.dart';
 import 'checkout_page.dart';
+import '../../../../../core/error/error_messages.dart';
 
 class CartPage extends StatefulWidget {
   const CartPage({super.key});
@@ -131,13 +132,7 @@ class _CartPageState extends State<CartPage> {
   // ERROR MESSAGE
   // ============================================================
 
-  String _cleanError(Object error) {
-    final message = error.toString();
-    if (message.startsWith('Exception: ')) {
-      return message.substring(11);
-    }
-    return message;
-  }
+  String _cleanError(Object error) => friendlyErrorMessage(error);
 
   // ============================================================
   // MESSAGE
@@ -435,7 +430,7 @@ class _CartPageState extends State<CartPage> {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.06),
+            color: Colors.black.withValues(alpha: 0.06),
             blurRadius: 16,
             offset: const Offset(0, -4),
           ),
@@ -462,7 +457,7 @@ class _CartPageState extends State<CartPage> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'LKR ${_total.toStringAsFixed(2)}',
+                        'Rs. ${_total.toStringAsFixed(2)}',
                         style: const TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.bold,
@@ -478,7 +473,7 @@ class _CartPageState extends State<CartPage> {
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF4F46E5).withOpacity(0.08),
+                    color: const Color(0xFF4F46E5).withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
@@ -490,7 +485,7 @@ class _CartPageState extends State<CartPage> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        '$_itemCount items',
+                        _itemCount == 1 ? '1 item' : '$_itemCount items',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -652,7 +647,7 @@ class _CartItemCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.grey.withOpacity(0.06),
+            color: Colors.grey.withValues(alpha: 0.06),
             blurRadius: 10,
             offset: const Offset(0, 2),
           ),
@@ -713,11 +708,11 @@ class _CartItemCard extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF4F46E5).withOpacity(0.08),
+                        color: const Color(0xFF4F46E5).withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        'LKR ${item.price.toStringAsFixed(2)}',
+                        'Rs. ${item.price.toStringAsFixed(2)}',
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -733,7 +728,7 @@ class _CartItemCard extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.green.withOpacity(0.08),
+                        color: Colors.green.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Row(
@@ -790,11 +785,11 @@ class _CartItemCard extends StatelessWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF4F46E5).withOpacity(0.08),
+                          color: const Color(0xFF4F46E5).withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          'LKR ${item.totalPrice.toStringAsFixed(2)}',
+                          'Rs. ${item.totalPrice.toStringAsFixed(2)}',
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -883,7 +878,7 @@ class _QuantityButton extends StatelessWidget {
         width: 20,
         height: 20,
         decoration: BoxDecoration(
-          color: const Color(0xFF4F46E5).withOpacity(0.08),
+          color: const Color(0xFF4F46E5).withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Icon(icon, size: 10, color: const Color(0xFF4F46E5)),
