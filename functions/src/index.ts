@@ -876,6 +876,26 @@ export const askAI = onCall(
       throw new HttpsError("unauthenticated", "Please log in to use the AI Assistant.");
     }
 
+    // Admin can switch the AI Assistant off for everyone
+    // (app_config/settings.aiEnabled) or for one user (users/{uid}.aiEnabled).
+    const [configSnap, userSnap] = await Promise.all([
+      firestore.collection("app_config").doc("settings").get(),
+      firestore.collection("users").doc(request.auth.uid).get(),
+    ]);
+    const isAdminUser = userSnap.exists && userSnap.get("userType") === "admin";
+    if (!isAdminUser && configSnap.exists && configSnap.get("aiEnabled") === false) {
+      throw new HttpsError(
+        "failed-precondition",
+        "The AI Assistant is switched off right now.",
+      );
+    }
+    if (!isAdminUser && userSnap.exists && userSnap.get("aiEnabled") === false) {
+      throw new HttpsError(
+        "permission-denied",
+        "The AI Assistant is not enabled for your account.",
+      );
+    }
+
     const message = String(request.data?.message ?? "").trim();
     if (!message) {
       throw new HttpsError("invalid-argument", "Please type a question.");
@@ -888,13 +908,14 @@ export const askAI = onCall(
       request.data.history : [];
     const history: ChatTurn[] = rawHistory
       .slice(-20)
-      .map((h: any) => ({
+      .map((h: any): ChatTurn => ({
         role: h?.role === "model" ? "model" : "user",
         text: String(h?.text ?? "").slice(0, 4000),
       }))
-      .filter((h: ChatTurn) => h.text.length > 0) as ChatTurn[];
+      .filter((h: ChatTurn) => h.text.length > 0);
 
-    const contents = [...history, { role: "user", text: message }].map((t) => ({
+    const turns: ChatTurn[] = [...history, { role: "user", text: message }];
+    const contents = turns.map((t) => ({
       role: t.role,
       parts: [{ text: t.text }],
     }));

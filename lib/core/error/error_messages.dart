@@ -109,10 +109,9 @@ String? _functionsMessage(String code, String? serverMessage) {
       return 'Our server is not responding right now. Please try again in a moment.';
     case 'unauthenticated':
       return 'Your session has expired. Please log in again.';
-    case 'permission-denied':
-      return 'You do not have permission to do this.';
     case 'not-found':
       return 'The requested item was not found.';
+    case 'permission-denied':
     case 'invalid-argument':
     case 'failed-precondition':
     case 'already-exists':
@@ -123,7 +122,9 @@ String? _functionsMessage(String code, String? serverMessage) {
           serverMessage.length < 160) {
         return serverMessage;
       }
-      return null;
+      return code == 'permission-denied'
+          ? 'You do not have permission to do this.'
+          : null;
     default:
       return null;
   }

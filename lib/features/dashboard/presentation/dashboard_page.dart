@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_info.dart';
 import '../../../core/constants/exam_categories.dart';
 import '../../../core/services/auth_session.dart';
+import '../../../core/widgets/notification_bell.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../features/auth/presentation/bloc/auth_bloc/auth_bloc.dart';
 import '../../../features/subscription/presentation/bloc/subscription/subscription_bloc.dart';
@@ -108,6 +109,8 @@ class _DashboardPageState extends State<DashboardPage> {
         final isAdmin = (user?.userType ?? 'user') == 'admin';
 
         final isPremium = user?.isPremium ?? false;
+        // Admin can switch the AI Assistant off for a user.
+        final aiEnabled = isAdmin || (user?.aiEnabled ?? true);
         final displayName = (user?.fullName?.trim().isNotEmpty ?? false)
             ? user!.fullName!.trim()
             : (user?.email ?? '');
@@ -128,7 +131,13 @@ class _DashboardPageState extends State<DashboardPage> {
                 displayName: displayName,
                 email: user?.email ?? '',
               ),
-              appBar: _buildAppBar(context, isPremium, isAdmin, displayName),
+              appBar: _buildAppBar(
+                context,
+                isPremium,
+                isAdmin,
+                displayName,
+                aiEnabled,
+              ),
               body: SafeArea(
                 child: _isLoadingPapers
                     ? const Center(child: CircularProgressIndicator())
@@ -168,6 +177,7 @@ class _DashboardPageState extends State<DashboardPage> {
                             child: _QuickActionsSection(
                               isPremium: isPremium,
                               isAdmin: isAdmin,
+                              aiEnabled: aiEnabled,
                             ),
                           ),
 
@@ -219,6 +229,7 @@ class _DashboardPageState extends State<DashboardPage> {
     bool isPremium,
     bool isAdmin,
     String displayName,
+    bool aiEnabled,
   ) {
     return AppBar(
       backgroundColor: Colors.white,
@@ -302,21 +313,20 @@ class _DashboardPageState extends State<DashboardPage> {
         ],
       ),
       actions: [
-        IconButton(
-          onPressed: () {
-            context.push('/chat');
-          },
-          icon: const Icon(Icons.chat_bubble_outline, color: Color(0xFF4B5563)),
-          tooltip: 'AI Assistant',
-        ),
-        // M2: notifications list
-        IconButton(
-          onPressed: () => context.push(AppRoutes.notifications),
-          icon: const Icon(
-            Icons.notifications_outlined,
-            color: Color(0xFF4B5563),
+        if (aiEnabled)
+          IconButton(
+            onPressed: () {
+              context.push('/chat');
+            },
+            icon: const Icon(
+              Icons.chat_bubble_outline,
+              color: Color(0xFF4B5563),
+            ),
+            tooltip: 'AI Assistant',
           ),
-          tooltip: 'Notifications',
+        // Notifications with unread badge
+        NotificationBell(
+          onPressed: () => context.push(AppRoutes.notifications),
         ),
         // M2: profile page
         InkWell(
@@ -571,6 +581,22 @@ class _CustomDrawer extends StatelessWidget {
                   if (isAdmin)
                     _buildDrawerItem(
                       context,
+                      icon: Icons.people_alt_outlined,
+                      title: 'Manage Users',
+                      route: AppRoutes.adminManageUsers,
+                      color: const Color(0xFF0EA5E9),
+                    ),
+                  if (isAdmin)
+                    _buildDrawerItem(
+                      context,
+                      icon: Icons.campaign_outlined,
+                      title: 'Send Notification',
+                      route: AppRoutes.adminSendNotification,
+                      color: const Color(0xFF7C3AED),
+                    ),
+                  if (isAdmin)
+                    _buildDrawerItem(
+                      context,
                       icon: Icons.library_books,
                       title: 'Manage Papers',
                       route: AppRoutes.adminManagePapers,
@@ -626,8 +652,12 @@ class _CustomDrawer extends StatelessWidget {
                     title: 'Order History',
                     route: AppRoutes.orderHistory,
                   ),
-                  // M15: Bookmarks (not built yet) is hidden;
-                  // Settings opens a real page.
+                  _buildDrawerItem(
+                    context,
+                    icon: Icons.bookmark,
+                    title: 'Bookmarks',
+                    route: AppRoutes.bookmarks,
+                  ),
                   const Divider(height: 32, thickness: 1),
                   _buildDrawerItem(
                     context,
@@ -1103,8 +1133,13 @@ class _StatsSection extends StatelessWidget {
 class _QuickActionsSection extends StatelessWidget {
   final bool isPremium;
   final bool isAdmin;
+  final bool aiEnabled;
 
-  const _QuickActionsSection({required this.isPremium, required this.isAdmin});
+  const _QuickActionsSection({
+    required this.isPremium,
+    required this.isAdmin,
+    this.aiEnabled = true,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1115,12 +1150,20 @@ class _QuickActionsSection extends StatelessWidget {
         'color': const Color(0xFF4F46E5),
         'route': AppRoutes.examPapers,
       },
-      {
-        'icon': Icons.chat_bubble,
-        'label': 'AI Assistant',
-        'color': const Color(0xFF7C3AED),
-        'route': '/chat',
-      },
+      // AI Assistant, or Bookmarks when the admin switched AI off.
+      aiEnabled
+          ? {
+              'icon': Icons.chat_bubble,
+              'label': 'AI Assistant',
+              'color': const Color(0xFF7C3AED),
+              'route': '/chat',
+            }
+          : {
+              'icon': Icons.bookmark,
+              'label': 'Bookmarks',
+              'color': const Color(0xFF7C3AED),
+              'route': AppRoutes.bookmarks,
+            },
       // ✅ Book Shop Button එකතු කරන්න
       {
         'icon': Icons.shopping_bag_outlined,

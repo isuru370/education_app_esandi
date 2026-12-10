@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/error/error_messages.dart';
+import '../../../core/services/ai_access.dart';
 import '../../../core/services/ai_service.dart';
 
 /// AI Assistant.
@@ -27,6 +28,25 @@ class _ChatPageState extends State<ChatPage> {
   final List<ChatMessage> _messages = [];
   bool _isLoading = false;
   final AIService _aiService = AIService();
+
+  /// Admin on/off check: null = allowed.
+  bool _checkingAccess = true;
+  String? _blockedReason;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAccess();
+  }
+
+  Future<void> _checkAccess() async {
+    final reason = await AiAccess.blockedReason();
+    if (!mounted) return;
+    setState(() {
+      _blockedReason = reason;
+      _checkingAccess = false;
+    });
+  }
 
   static const List<String> _suggestions = [
     'Explain photosynthesis simply',
@@ -59,7 +79,11 @@ class _ChatPageState extends State<ChatPage> {
         ],
       ),
       body: SafeArea(
-        child: Column(
+        child: _checkingAccess
+            ? const Center(child: CircularProgressIndicator())
+            : _blockedReason != null
+            ? _buildBlocked(_blockedReason!)
+            : Column(
           children: [
             Expanded(
               child: _messages.isEmpty
@@ -75,6 +99,35 @@ class _ChatPageState extends State<ChatPage> {
             ),
             if (_isLoading) _buildLoadingIndicator(),
             _buildInputField(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Shown when the admin has switched the AI Assistant off.
+  Widget _buildBlocked(String reason) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.block, size: 56, color: Colors.grey.shade400),
+            const SizedBox(height: 16),
+            Text(
+              reason,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16, color: Colors.grey.shade700),
+            ),
+            const SizedBox(height: 20),
+            OutlinedButton(
+              onPressed: () {
+                setState(() => _checkingAccess = true);
+                _checkAccess();
+              },
+              child: const Text('Check again'),
+            ),
           ],
         ),
       ),
@@ -306,6 +359,15 @@ class _ChatPageState extends State<ChatPage> {
     } catch (e) {
       debugPrint('❌ AI error: $e');
       if (!mounted) return;
+      if (e is FirebaseFunctionsException &&
+          (e.code == 'permission-denied' ||
+              e.code == 'failed-precondition')) {
+        setState(() {
+          _blockedReason = friendlyErrorMessage(e);
+          _isLoading = false;
+        });
+        return;
+      }
       setState(() {
         _messages[answerIndex] = ChatMessage(
           text: friendlyErrorMessage(

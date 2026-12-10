@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../../core/error/error_messages.dart';
+import '../../../../core/services/notification_service.dart';
 import '../model/cart_item_model.dart';
 import '../model/order_model.dart';
 
@@ -328,6 +329,40 @@ class OrderRemoteDatasource {
   static List<String> nextStatuses(String current) =>
       allowedTransitions[current] ?? const [];
 
+  static String _statusTitle(String status) {
+    switch (status) {
+      case 'confirmed':
+        return 'Order confirmed';
+      case 'processing':
+        return 'Order is being prepared';
+      case 'shipped':
+        return 'Order shipped';
+      case 'delivered':
+        return 'Order delivered';
+      case 'cancelled':
+        return 'Order cancelled';
+      default:
+        return 'Order updated';
+    }
+  }
+
+  static String _statusMessage(String status) {
+    switch (status) {
+      case 'confirmed':
+        return 'we have confirmed your order.';
+      case 'processing':
+        return 'we are packing your books.';
+      case 'shipped':
+        return 'your books are on the way.';
+      case 'delivered':
+        return 'your books were delivered. Thank you!';
+      case 'cancelled':
+        return 'this order was cancelled.';
+      default:
+        return 'status changed to $status.';
+    }
+  }
+
   Future<void> updateOrderStatus({
     required String orderId,
     required String status,
@@ -367,6 +402,17 @@ class OrderRemoteDatasource {
       if (status == 'cancelled') {
         _restoreStock(tx, order);
       }
+
+      // Tell the customer (shows in their Notifications).
+      tx.set(
+        _firestore.collection('notifications').doc(),
+        NotificationService.data(
+          title: _statusTitle(status),
+          body: 'Order ${order.displayNumber}: ${_statusMessage(status)}',
+          userId: order.userId,
+          type: 'order',
+        ),
+      );
     });
   }
 

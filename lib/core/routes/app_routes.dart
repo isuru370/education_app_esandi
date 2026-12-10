@@ -34,8 +34,11 @@ class AppRoutes {
   static const profile = '/profile';
   static const settings = '/settings';
   static const notifications = '/notifications';
+  static const bookmarks = '/bookmarks';
 
   // Admin
   static const adminManagePlans = '/admin/plans';
   static const adminManagePapers = '/admin/papers';
+  static const adminManageUsers = '/admin/users';
+  static const adminSendNotification = '/admin/notifications';
 }

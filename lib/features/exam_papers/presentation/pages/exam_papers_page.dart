@@ -7,6 +7,7 @@ import '../../../../core/routes/app_routes.dart';
 import '../../../../core/services/auth_session.dart';
 
 import '../../data/datasources/exam_attempt_remote_datasource.dart';
+import '../../data/datasources/bookmark_remote_datasource.dart';
 import '../../data/datasources/exam_paper_remote_datasource.dart';
 import '../../data/model/exam_attempt_model.dart';
 import '../../data/model/exam_paper_model.dart';
@@ -21,7 +22,15 @@ class ExamPapersPage extends StatefulWidget {
   /// When set (from "Recent Papers") only this paper is shown (M1).
   final String? paperId;
 
-  const ExamPapersPage({super.key, this.category, this.paperId});
+  /// Bookmarks page: only the user's bookmarked papers.
+  final bool bookmarkedOnly;
+
+  const ExamPapersPage({
+    super.key,
+    this.category,
+    this.paperId,
+    this.bookmarkedOnly = false,
+  });
 
   @override
   State<ExamPapersPage> createState() => _ExamPapersPageState();
@@ -29,6 +38,11 @@ class ExamPapersPage extends StatefulWidget {
 
 class _ExamPapersPageState extends State<ExamPapersPage> {
   final ExamPaperRemoteDatasource _datasource = ExamPaperRemoteDatasource();
+  final BookmarkRemoteDatasource _bookmarkDatasource =
+      BookmarkRemoteDatasource();
+
+  /// IDs of the papers this user bookmarked.
+  Set<String> _bookmarkedIds = {};
 
   List<ExamPaperModel> _allPapers = [];
   List<ExamPaperModel> _filteredPapers = [];
@@ -60,20 +74,82 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
     super.dispose();
   }
 
+  Future<void> _toggleBookmark(ExamPaperModel paper) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+
+    final wasBookmarked = _bookmarkedIds.contains(paper.id);
+
+    // Update the screen first, then save.
+    setState(() {
+      if (wasBookmarked) {
+        _bookmarkedIds.remove(paper.id);
+        if (widget.bookmarkedOnly) {
+          _allPapers.removeWhere((p) => p.id == paper.id);
+          _filteredPapers.removeWhere((p) => p.id == paper.id);
+        }
+      } else {
+        _bookmarkedIds.add(paper.id);
+      }
+    });
+
+    try {
+      if (wasBookmarked) {
+        await _bookmarkDatasource.removeBookmark(uid, paper.id);
+      } else {
+        await _bookmarkDatasource.addBookmark(uid, paper);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            wasBookmarked ? 'Removed from bookmarks' : 'Added to bookmarks',
+          ),
+          duration: const Duration(seconds: 1),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      // Undo on failure.
+      setState(() {
+        if (wasBookmarked) {
+          _bookmarkedIds.add(paper.id);
+        } else {
+          _bookmarkedIds.remove(paper.id);
+        }
+      });
+      _showError(friendlyErrorMessage(e));
+      if (widget.bookmarkedOnly) _loadPapers();
+    }
+  }
+
   Future<void> _loadPapers() async {
     setState(() {
       _isLoading = true;
     });
 
     try {
-      final allPapers = await _datasource.getPublishedExamPapers();
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      final results = await Future.wait([
+        _datasource.getPublishedExamPapers(),
+        uid == null
+            ? Future.value(<String>{})
+            : _bookmarkDatasource
+                  .getBookmarkedIds(uid)
+                  .catchError((_) => <String>{}),
+      ]);
+      final allPapers = results[0] as List<ExamPaperModel>;
+      final bookmarkedIds = results[1] as Set<String>;
       final category = widget.category;
       final paperId = widget.paperId;
       final papers = allPapers.where((p) {
+        if (widget.bookmarkedOnly) return bookmarkedIds.contains(p.id);
         if (paperId != null) return p.id == paperId;
         if (category != null) return p.category == category;
         return true;
       }).toList();
+      _bookmarkedIds = bookmarkedIds;
 
       final subjects = {'All'};
       final grades = {'All'};
@@ -155,7 +231,9 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
       backgroundColor: Colors.grey.shade50,
       appBar: AppBar(
         title: Text(
-          widget.category ?? 'Exam Papers',
+          widget.bookmarkedOnly
+              ? 'Bookmarks'
+              : (widget.category ?? 'Exam Papers'),
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         backgroundColor: Colors.white,
@@ -195,7 +273,15 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
                       itemBuilder: (context, index) {
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 12),
-                          child: _ExamPaperCard(paper: _filteredPapers[index]),
+                          child: _ExamPaperCard(
+                            key: ValueKey(_filteredPapers[index].id),
+                            paper: _filteredPapers[index],
+                            isBookmarked: _bookmarkedIds.contains(
+                              _filteredPapers[index].id,
+                            ),
+                            onToggleBookmark: () =>
+                                _toggleBookmark(_filteredPapers[index]),
+                          ),
                         );
                       },
                     ),
@@ -357,6 +443,30 @@ class _ExamPapersPageState extends State<ExamPapersPage> {
   }
 
   Widget _buildEmptySearchState() {
+    if (widget.bookmarkedOnly && _allPapers.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.bookmark_border, size: 70, color: Colors.grey.shade300),
+              const SizedBox(height: 16),
+              const Text(
+                'No bookmarks yet',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Tap the bookmark icon on a paper to save it here.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade600),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -681,8 +791,15 @@ class _FilterChip extends StatelessWidget {
 // ============================================================
 class _ExamPaperCard extends StatefulWidget {
   final ExamPaperModel paper;
+  final bool isBookmarked;
+  final VoidCallback onToggleBookmark;
 
-  const _ExamPaperCard({required this.paper});
+  const _ExamPaperCard({
+    super.key,
+    required this.paper,
+    required this.isBookmarked,
+    required this.onToggleBookmark,
+  });
 
   @override
   State<_ExamPaperCard> createState() => _ExamPaperCardState();
@@ -907,6 +1024,21 @@ class _ExamPaperCardState extends State<_ExamPaperCard> {
                       ),
                     ),
                   ],
+                ),
+              ),
+              IconButton(
+                onPressed: widget.onToggleBookmark,
+                tooltip: widget.isBookmarked
+                    ? 'Remove bookmark'
+                    : 'Bookmark',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  widget.isBookmarked
+                      ? Icons.bookmark
+                      : Icons.bookmark_border,
+                  color: widget.isBookmarked
+                      ? const Color(0xFF4F46E5)
+                      : Colors.grey.shade500,
                 ),
               ),
               if (_completedAttempt != null)

@@ -383,6 +383,7 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
         isPremium: data["isPremium"] as bool? ?? false,
         isEmailVerified: data["isEmailVerified"] as bool? ?? false,
         isActive: data["isActive"] as bool? ?? true,
+        aiEnabled: data["aiEnabled"] as bool? ?? true,
         createdAt: data["createdAt"] != null
             ? DateTime.parse(data["createdAt"] as String)
             : null,
@@ -441,6 +442,7 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
         isPremium: isPremium,
         isEmailVerified: data["isEmailVerified"] as bool? ?? false,
         isActive: data["isActive"] as bool? ?? true,
+        aiEnabled: data["aiEnabled"] as bool? ?? true,
         createdAt: data["createdAt"] != null
             ? DateTime.parse(data["createdAt"] as String)
             : null,
