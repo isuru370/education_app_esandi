@@ -50,7 +50,7 @@ class _AdminOrdersPageState
     });
 
     try {
-      final orders;
+      final List<OrderModel> orders;
 
       if (_selectedStatus == 'all') {
         orders =
@@ -544,8 +544,9 @@ class _AdminOrderCard
               ];
               final isFinal = options.length == 1;
               return DropdownButtonFormField<String>(
-                key: ValueKey('${order.id}-${order.status}'),
-                value: order.status,
+                // New key each build, so a cancelled change snaps back to the real status.
+                key: UniqueKey(),
+                initialValue: order.status,
                 decoration: InputDecoration(
                   labelText: 'Order Status',
                   border: const OutlineInputBorder(),

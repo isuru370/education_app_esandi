@@ -211,11 +211,11 @@ class _CheckoutPageState
         isError: true,
       );
     } finally {
-      if (!mounted) return;
-
-      setState(() {
-        _isPlacingOrder = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isPlacingOrder = false;
+        });
+      }
     }
   }
 

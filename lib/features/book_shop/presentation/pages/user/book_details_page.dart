@@ -104,11 +104,11 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
         isError: true,
       );
     } finally {
-      if (!mounted) return;
-
-      setState(() {
-        _isAddingToCart = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isAddingToCart = false;
+        });
+      }
     }
   }
 

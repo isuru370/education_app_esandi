@@ -1,57 +1,69 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-/// M2: notification list.
-///
-/// Reads the `notifications` collection. A document is shown to a user when
-/// `userId` is the user's uid, or `userId` is "all" (broadcast).
-/// Fields: title, body, userId, createdAt (Timestamp).
-class NotificationsPage extends StatelessWidget {
+import '../../../core/services/notification_service.dart';
+
+/// Notification list. Opening it marks everything as read.
+class NotificationsPage extends StatefulWidget {
   const NotificationsPage({super.key});
 
-  Future<List<Map<String, dynamic>>> _load() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid == null) return [];
+  @override
+  State<NotificationsPage> createState() => _NotificationsPageState();
+}
 
-    final snapshot = await FirebaseFirestore.instance
-        .collection('notifications')
-        .where('userId', whereIn: [uid, 'all'])
-        .limit(50)
-        .get();
+class _NotificationsPageState extends State<NotificationsPage> {
+  /// Read time when the page opened, so new items stay highlighted
+  /// while the user is looking at them.
+  DateTime? _readAtOnOpen;
+  bool _readAtLoaded = false;
 
-    final items = snapshot.docs.map((d) => d.data()).toList();
-    // Sorted here so no composite index is needed.
-    items.sort((a, b) {
-      final ta = a['createdAt'];
-      final tb = b['createdAt'];
-      if (ta is Timestamp && tb is Timestamp) return tb.compareTo(ta);
-      return 0;
+  @override
+  void initState() {
+    super.initState();
+    NotificationService.readAtStream().first.then((value) {
+      if (!mounted) return;
+      setState(() {
+        _readAtOnOpen = value;
+        _readAtLoaded = true;
+      });
+      NotificationService.markAllRead().catchError((_) {});
     });
-    return items;
   }
 
-  String _ago(dynamic ts) {
-    if (ts is! Timestamp) return '';
-    final diff = DateTime.now().difference(ts.toDate());
+  String _ago(DateTime? time) {
+    if (time == null) return '';
+    final diff = DateTime.now().difference(time);
     if (diff.inMinutes < 1) return 'just now';
     if (diff.inHours < 1) return '${diff.inMinutes} min ago';
     if (diff.inDays < 1) return '${diff.inHours} h ago';
-    return '${diff.inDays} d ago';
+    if (diff.inDays < 7) return '${diff.inDays} d ago';
+    return '${time.day}/${time.month}/${time.year}';
+  }
+
+  IconData _icon(String type) {
+    switch (type) {
+      case 'order':
+        return Icons.local_shipping_outlined;
+      case 'exam':
+        return Icons.description_outlined;
+      case 'premium':
+        return Icons.workspace_premium_outlined;
+      default:
+        return Icons.notifications_outlined;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Notifications')),
-      body: FutureBuilder<List<Map<String, dynamic>>>(
-        future: _load(),
+      body: StreamBuilder<List<AppNotification>>(
+        stream: NotificationService.streamForCurrentUser(),
         builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
+          if (!snapshot.hasData && !snapshot.hasError || !_readAtLoaded) {
             return const Center(child: CircularProgressIndicator());
           }
-          final items = snapshot.data ?? const [];
-          if (snapshot.hasError || items.isEmpty) {
+          final items = snapshot.data ?? const <AppNotification>[];
+          if (items.isEmpty) {
             return Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -63,7 +75,9 @@ class NotificationsPage extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'No notifications yet',
+                    snapshot.hasError
+                        ? 'Could not load notifications'
+                        : 'No notifications yet',
                     style: TextStyle(color: Colors.grey.shade600),
                   ),
                 ],
@@ -74,16 +88,32 @@ class NotificationsPage extends StatelessWidget {
             itemCount: items.length,
             separatorBuilder: (_, __) => const Divider(height: 1),
             itemBuilder: (context, index) {
-              final item = items[index];
-              return ListTile(
-                leading: const CircleAvatar(
-                  child: Icon(Icons.notifications_outlined),
-                ),
-                title: Text(item['title']?.toString() ?? ''),
-                subtitle: Text(item['body']?.toString() ?? ''),
-                trailing: Text(
-                  _ago(item['createdAt']),
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              final n = items[index];
+              final isNew = _readAtOnOpen == null ||
+                  (n.createdAt != null && n.createdAt!.isAfter(_readAtOnOpen!));
+              return Container(
+                color: isNew
+                    ? const Color(0xFF4F46E5).withValues(alpha: 0.05)
+                    : null,
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: const Color(
+                      0xFF4F46E5,
+                    ).withValues(alpha: 0.1),
+                    child: Icon(_icon(n.type), color: const Color(0xFF4F46E5)),
+                  ),
+                  title: Text(
+                    n.title,
+                    style: TextStyle(
+                      fontWeight: isNew ? FontWeight.bold : FontWeight.w500,
+                    ),
+                  ),
+                  subtitle: Text(n.body),
+                  isThreeLine: n.body.length > 40,
+                  trailing: Text(
+                    _ago(n.createdAt),
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  ),
                 ),
               );
             },

@@ -717,7 +717,7 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
     return Container(
       constraints: const BoxConstraints(minHeight: 56),
       child: DropdownButtonFormField<String>(
-        value: value?.toString(),
+        initialValue: value?.toString(),
         isExpanded: true, // ✅ This prevents overflow
         decoration: InputDecoration(
           labelText: label,

@@ -23,6 +23,8 @@ import '../../features/splash/presentation/splash_page.dart';
 import '../../features/account/presentation/notifications_page.dart';
 import '../../features/account/presentation/profile_page.dart';
 import '../../features/account/presentation/settings_page.dart';
+import '../../features/account/presentation/admin/admin_manage_users_page.dart';
+import '../../features/account/presentation/admin/admin_send_notification_page.dart';
 import '../../features/exam_papers/presentation/pages/admin/admin_manage_papers_page.dart';
 import '../../features/subscription/presentation/pages/admin/admin_manage_plans_page.dart';
 import '../../features/subscription/presentation/pages/user/subscription_page.dart';
@@ -144,6 +146,24 @@ final GoRouter appRouter = GoRouter(
       path: AppRoutes.notifications,
       name: 'notifications',
       builder: (_, __) => const NotificationsPage(),
+    ),
+    GoRoute(
+      path: AppRoutes.bookmarks,
+      name: 'bookmarks',
+      builder: (_, __) => const ExamPapersPage(bookmarkedOnly: true),
+    ),
+    GoRoute(
+      path: AppRoutes.adminManageUsers,
+      name: 'adminManageUsers',
+      builder: (_, __) => const AdminManageUsersPage(),
+    ),
+    GoRoute(
+      path: AppRoutes.adminSendNotification,
+      name: 'adminSendNotification',
+      builder: (_, state) => AdminSendNotificationPage(
+        userId: state.uri.queryParameters['userId'],
+        userLabel: state.uri.queryParameters['user'],
+      ),
     ),
 
     // ============================================================

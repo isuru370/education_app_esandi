@@ -15,6 +15,10 @@ class AuthUserModel {
   final bool isEmailVerified;
   final bool isActive;
 
+  /// Admin can switch the AI Assistant off for this user.
+  /// Only admins write this field (not part of [toJson]).
+  final bool aiEnabled;
+
   /// Metadata
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -29,6 +33,7 @@ class AuthUserModel {
     this.isPremium = false,
     this.isEmailVerified = false,
     this.isActive = true,
+    this.aiEnabled = true,
     this.createdAt,
     this.updatedAt,
   });
@@ -62,6 +67,7 @@ class AuthUserModel {
       isPremium: json["isPremium"] as bool? ?? false,
       isEmailVerified: json["isEmailVerified"] as bool? ?? false,
       isActive: json["isActive"] as bool? ?? true,
+      aiEnabled: json["aiEnabled"] as bool? ?? true,
       createdAt: json["createdAt"] != null
           ? DateTime.parse(json["createdAt"] as String)
           : null,
@@ -81,6 +87,7 @@ class AuthUserModel {
     bool? isPremium,
     bool? isEmailVerified,
     bool? isActive,
+    bool? aiEnabled,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -94,6 +101,7 @@ class AuthUserModel {
       isPremium: isPremium ?? this.isPremium,
       isEmailVerified: isEmailVerified ?? this.isEmailVerified,
       isActive: isActive ?? this.isActive,
+      aiEnabled: aiEnabled ?? this.aiEnabled,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

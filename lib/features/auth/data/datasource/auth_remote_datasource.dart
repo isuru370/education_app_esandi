@@ -172,11 +172,12 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
 
   @override
   Future<bool> isEmailVerified() async {
-    var user = firebaseAuth.currentUser;
-    if (user == null) {
+    final cachedUser = firebaseAuth.currentUser;
+    if (cachedUser == null) {
       debugPrint('📧 [isEmailVerified] No user logged in');
       return false;
     }
+    User user = cachedUser;
 
     // The cached user never changes after the link is clicked in the email,
     // so reload it from Firebase first (C5).
@@ -382,6 +383,7 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
         isPremium: data["isPremium"] as bool? ?? false,
         isEmailVerified: data["isEmailVerified"] as bool? ?? false,
         isActive: data["isActive"] as bool? ?? true,
+        aiEnabled: data["aiEnabled"] as bool? ?? true,
         createdAt: data["createdAt"] != null
             ? DateTime.parse(data["createdAt"] as String)
             : null,
@@ -422,7 +424,7 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
       bool isPremium = data["isPremium"] as bool? ?? false;
       
       // If subscription exists and is active, ensure isPremium is true
-      if (!subscriptionDoc.docs.isEmpty) {
+      if (subscriptionDoc.docs.isNotEmpty) {
         isPremium = true;
       }
 
@@ -440,6 +442,7 @@ class AuthRemoteDatasourceImpl implements AuthRemoteDatasource {
         isPremium: isPremium,
         isEmailVerified: data["isEmailVerified"] as bool? ?? false,
         isActive: data["isActive"] as bool? ?? true,
+        aiEnabled: data["aiEnabled"] as bool? ?? true,
         createdAt: data["createdAt"] != null
             ? DateTime.parse(data["createdAt"] as String)
             : null,

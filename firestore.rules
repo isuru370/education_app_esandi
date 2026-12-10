@@ -36,18 +36,23 @@ service cloud.firestore {
       // Registration: always a normal, free user.
       allow create: if isSelf(uid)
         && request.resource.data.userType == 'user'
-        && request.resource.data.isPremium == false;
+        && request.resource.data.isPremium == false
+        && !('aiEnabled' in request.resource.data);
 
       // Users may edit their profile, but never role / premium / status.
       allow update: if isAdmin() || (
         isSelf(uid) &&
         !request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['userType', 'isPremium', 'premiumGrantedManually', 'isActive', 'uid', 'email'])
+          .hasAny(['userType', 'isPremium', 'premiumGrantedManually', 'isActive', 'uid', 'email', 'aiEnabled'])
       );
 
       allow delete: if isAdmin();
 
       match /cart/{itemId} {
+        allow read, write: if isSelf(uid);
+      }
+
+      match /bookmarks/{paperId} {
         allow read, write: if isSelf(uid);
       }
     }
@@ -140,10 +145,16 @@ service cloud.firestore {
       allow write: if false; // written by Cloud Functions
     }
 
+    // ---------------- app settings (AI on/off) ----------------
+    match /app_config/{docId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
     // ---------------- notifications ----------------
     match /notifications/{notificationId} {
-      allow read: if signedIn() &&
-        (resource.data.userId == request.auth.uid || resource.data.userId == 'all');
+      allow read: if isAdmin() || (signedIn() &&
+        (resource.data.userId == request.auth.uid || resource.data.userId == 'all'));
       allow write: if isAdmin();
     }
   }
