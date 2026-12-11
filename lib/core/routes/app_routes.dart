@@ -40,5 +40,6 @@ class AppRoutes {
   static const adminManagePlans = '/admin/plans';
   static const adminManagePapers = '/admin/papers';
   static const adminManageUsers = '/admin/users';
+  static const adminPaymentSettings = '/admin/payment-settings';
   static const adminSendNotification = '/admin/notifications';
 }

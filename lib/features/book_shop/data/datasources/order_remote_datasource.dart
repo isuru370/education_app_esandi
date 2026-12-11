@@ -430,9 +430,29 @@ class OrderRemoteDatasource {
       throw const AppException('Invalid payment status.');
     }
 
-    await _firestore.collection('orders').doc(orderId).update({
-      'paymentStatus': paymentStatus,
-      'updatedAt': FieldValue.serverTimestamp(),
+    final orderRef = _firestore.collection('orders').doc(orderId);
+    await _firestore.runTransaction((tx) async {
+      final doc = await tx.get(orderRef);
+      if (!doc.exists) throw const AppException('Order not found.');
+      final order = OrderModel.fromFirestore(doc.id, doc.data()!);
+
+      tx.update(orderRef, {
+        'paymentStatus': paymentStatus,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      if (paymentStatus == 'paid') {
+        tx.set(
+          _firestore.collection('notifications').doc(),
+          NotificationService.data(
+            title: 'Payment received',
+            body: 'Order ${order.displayNumber}: we received your payment. '
+                'Thank you!',
+            userId: order.userId,
+            type: 'order',
+          ),
+        );
+      }
     });
   }
 }

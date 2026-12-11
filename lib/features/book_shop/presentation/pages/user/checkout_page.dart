@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../../core/error/error_messages.dart';
 import '../../../../../core/routes/app_routes.dart';
 import '../../../../../core/services/auth_session.dart';
+import '../../../../../core/services/payment_settings.dart';
 
 import '../../../data/datasources/cart_remote_datasource.dart';
 import '../../../data/datasources/order_remote_datasource.dart';
@@ -235,6 +236,8 @@ class _CheckoutPageState
             borderRadius:
                 BorderRadius.circular(18),
           ),
+          // Scrollable so the bank details fit on small screens.
+          scrollable: true,
           content: Column(
             mainAxisSize:
                 MainAxisSize.min,
@@ -330,11 +333,13 @@ class _CheckoutPageState
               ),
 
               if (order.paymentMethod == 'bank_transfer') ...[
+                const SizedBox(height: 10),
+                // N3: show where to pay.
+                BankDetailsCard(orderNumber: order.displayNumber),
                 const SizedBox(height: 6),
                 Text(
-                  'Please transfer the total and send the receipt with '
-                  'order number ${order.displayNumber}. We will confirm '
-                  'your order after the payment is received.',
+                  'We will confirm your order after the payment is '
+                  'received. You can see these details again in My Orders.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12,
@@ -429,6 +434,8 @@ class _CheckoutPageState
   Widget _buildCheckout() {
     return Form(
       key: _formKey,
+      // N7: errors clear while the user types.
+      autovalidateMode: AutovalidateMode.onUserInteraction,
       child: SingleChildScrollView(
         padding:
             const EdgeInsets.fromLTRB(
@@ -828,6 +835,7 @@ class _CheckoutPageState
           subtitle: 'We confirm the order after the payment is received',
           icon: Icons.account_balance_outlined,
         ),
+        if (_paymentMethod == 'bank_transfer') const BankDetailsCard(),
       ],
     );
   }

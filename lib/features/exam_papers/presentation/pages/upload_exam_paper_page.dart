@@ -92,7 +92,9 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
 
       _showMessage(
         'CSV loaded successfully. '
-        '${questions.length} questions found.',
+        questions.length == 1
+            ? '1 question found.'
+            : '${questions.length} questions found.',
       );
     } catch (e) {
       if (!mounted) return;
@@ -524,7 +526,9 @@ class _UploadExamPaperPageState extends State<UploadExamPaperPage> {
                                         ),
                                         const SizedBox(width: 4),
                                         Text(
-                                          '${_questions.length} questions found',
+                                          _questions.length == 1
+                                              ? '1 question found'
+                                              : '${_questions.length} questions found',
                                           style: TextStyle(
                                             fontSize: 13,
                                             color: const Color(0xFF059669),

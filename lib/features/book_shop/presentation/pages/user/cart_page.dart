@@ -210,11 +210,13 @@ class _CartPageState extends State<CartPage> {
         if (_items.isNotEmpty)
           IconButton(
             onPressed: _showClearCartDialog,
+            tooltip: 'Clear cart',
             icon: const Icon(Icons.delete_sweep_outlined),
             color: Colors.red.shade400,
           ),
         IconButton(
           onPressed: _loadCart,
+          tooltip: 'Refresh',
           icon: const Icon(Icons.refresh_rounded),
           color: const Color(0xFF4F46E5),
         ),
@@ -760,7 +762,11 @@ class _CartItemCard extends StatelessWidget {
                 Row(
                   children: [
                     // Quantity buttons
-                    _QuantityButton(icon: Icons.remove, onPressed: onDecrease),
+                    _QuantityButton(
+                      icon: Icons.remove,
+                      label: 'Decrease quantity',
+                      onPressed: onDecrease,
+                    ),
                     const SizedBox(width: 4),
                     SizedBox(
                       width: 24,
@@ -775,7 +781,11 @@ class _CartItemCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 4),
-                    _QuantityButton(icon: Icons.add, onPressed: onIncrease),
+                    _QuantityButton(
+                      icon: Icons.add,
+                      label: 'Increase quantity',
+                      onPressed: onIncrease,
+                    ),
                     const SizedBox(width: 8),
                     // ✅ Item total price - Expanded with proper constraints
                     Expanded(
@@ -804,6 +814,7 @@ class _CartItemCard extends StatelessWidget {
                     // Delete button
                     IconButton(
                       onPressed: onRemove,
+                      tooltip: 'Remove from cart',
                       icon: const Icon(
                         Icons.delete_outline,
                         color: Colors.red,
@@ -865,23 +876,36 @@ class _CartItemCard extends StatelessWidget {
 
 class _QuantityButton extends StatelessWidget {
   final IconData icon;
+  final String label;
   final VoidCallback onPressed;
 
-  const _QuantityButton({required this.icon, required this.onPressed});
+  const _QuantityButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onPressed,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        width: 20,
-        height: 20,
-        decoration: BoxDecoration(
-          color: const Color(0xFF4F46E5).withValues(alpha: 0.08),
+    // N10: screen readers read the label; bigger tap area.
+    return Semantics(
+      button: true,
+      label: label,
+      child: Tooltip(
+        message: label,
+        child: InkWell(
+          onTap: onPressed,
           borderRadius: BorderRadius.circular(8),
+          child: Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: const Color(0xFF4F46E5).withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, size: 14, color: const Color(0xFF4F46E5)),
+          ),
         ),
-        child: Icon(icon, size: 10, color: const Color(0xFF4F46E5)),
       ),
     );
   }

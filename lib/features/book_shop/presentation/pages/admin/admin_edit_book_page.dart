@@ -331,12 +331,31 @@ class _AdminEditBookPageState
 
             const SizedBox(height: 14),
 
-            _buildTextField(
-              controller:
-                  _gradeController,
-              label: 'Grade',
-              icon:
-                  Icons.school_outlined,
+            DropdownButtonFormField<String>(
+              initialValue: BookSubjects.grades.contains(_gradeController.text)
+                  ? _gradeController.text
+                  : null,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: 'Grade',
+                prefixIcon: const Icon(Icons.school_outlined),
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              // M3: pick from a list (no typos like "Grae 9").
+              items: BookSubjects.grades
+                  .map((g) => DropdownMenuItem(value: g, child: Text(g)))
+                  .toList(),
+              onChanged: (value) {
+                setState(() {
+                  _gradeController.text = value ?? '';
+                });
+              },
+              validator: (value) =>
+                  value == null ? 'Please select a grade' : null,
             ),
 
             const SizedBox(height: 24),

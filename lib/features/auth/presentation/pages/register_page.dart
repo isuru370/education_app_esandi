@@ -278,6 +278,7 @@ class _RegisterPageState extends State<RegisterPage> {
                                         icon: Icons.lock_outline_rounded,
                                       ).copyWith(
                                         suffixIcon: IconButton(
+                                          tooltip: 'Show or hide password',
                                           onPressed: () {
                                             setState(() {
                                               _obscurePassword =
@@ -318,6 +319,7 @@ class _RegisterPageState extends State<RegisterPage> {
                                         icon: Icons.lock_outline_rounded,
                                       ).copyWith(
                                         suffixIcon: IconButton(
+                                          tooltip: 'Show or hide password',
                                           onPressed: () {
                                             setState(() {
                                               _obscureConfirm = !_obscureConfirm;

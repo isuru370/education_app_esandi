@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -7,6 +8,7 @@ import '../../../core/constants/app_info.dart';
 import '../../../core/constants/exam_categories.dart';
 import '../../../core/services/auth_session.dart';
 import '../../../core/widgets/notification_bell.dart';
+import '../../../core/routes/app_router.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../features/auth/presentation/bloc/auth_bloc/auth_bloc.dart';
 import '../../../features/subscription/presentation/bloc/subscription/subscription_bloc.dart';
@@ -36,9 +38,33 @@ class _DashboardPageState extends State<DashboardPage> {
   int _inProgressPapers = 0;
   double _averageScore = 0.0;
 
+  // N4: admin counts (null = not loaded)
+  int? _totalUsers;
+  int? _totalUploads;
+
+  // N8: reload stats when the user comes back to the dashboard.
+  bool _wasOnDashboard = true;
+
+  void _onRouteChanged() {
+    final path =
+        appRouter.routerDelegate.currentConfiguration.uri.path;
+    final onDashboard = path == AppRoutes.dashboard;
+    if (onDashboard && !_wasOnDashboard && mounted) {
+      _loadDashboardData();
+    }
+    _wasOnDashboard = onDashboard;
+  }
+
+  @override
+  void dispose() {
+    appRouter.routerDelegate.removeListener(_onRouteChanged);
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    appRouter.routerDelegate.addListener(_onRouteChanged);
     _loadDashboardData();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<SubscriptionBloc>().add(LoadUserSubscription());
@@ -77,9 +103,27 @@ class _DashboardPageState extends State<DashboardPage> {
 
       final recent = papers.take(3).toList();
 
+      // N4: real counts for admins.
+      int? totalUsers;
+      int? totalUploads;
+      if (AuthSession.instance.isAdmin) {
+        try {
+          final counts = await Future.wait([
+            FirebaseFirestore.instance.collection('users').count().get(),
+            FirebaseFirestore.instance.collection('exam_papers').count().get(),
+          ]);
+          totalUsers = counts[0].count;
+          totalUploads = counts[1].count;
+        } catch (e) {
+          debugPrint('⚠️ Could not load admin counts: $e');
+        }
+      }
+
       if (!mounted) return;
 
       setState(() {
+        _totalUsers = totalUsers;
+        _totalUploads = totalUploads;
         _recentPapers = recent;
         _totalPapers = totalPapers;
         _completedPapers = completedCount;
@@ -130,6 +174,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 subscription: subscription,
                 displayName: displayName,
                 email: user?.email ?? '',
+                aiEnabled: aiEnabled,
               ),
               appBar: _buildAppBar(
                 context,
@@ -169,6 +214,8 @@ class _DashboardPageState extends State<DashboardPage> {
                               averageScore: _averageScore,
                               isPremium: isPremium,
                               isAdmin: isAdmin,
+                              totalUsers: _totalUsers,
+                              totalUploads: _totalUploads,
                             ),
                           ),
 
@@ -389,8 +436,10 @@ class _CustomDrawer extends StatelessWidget {
   final SubscriptionModel? subscription;
   final String displayName;
   final String email;
+  final bool aiEnabled;
 
   const _CustomDrawer({
+    this.aiEnabled = true,
     required this.isPremium,
     required this.isAdmin,
     this.subscription,
@@ -617,6 +666,21 @@ class _CustomDrawer extends StatelessWidget {
                     route: AppRoutes.examPapers,
                     color: const Color(0xFF4F46E5),
                   ),
+                  if (aiEnabled)
+                    _buildDrawerItem(
+                      context,
+                      icon: Icons.chat_bubble_outline,
+                      title: 'AI Assistant',
+                      route: '/chat',
+                      color: const Color(0xFF7C3AED),
+                    ),
+                  _buildDrawerItem(
+                    context,
+                    icon: Icons.shopping_bag_outlined,
+                    title: 'Book Shop',
+                    route: AppRoutes.bookShop,
+                    color: const Color(0xFF4F46E5),
+                  ),
                   // H11: admins get the real plan management page; users get
                   // the purchase page. The empty "Add Plan" item is removed.
                   _buildDrawerItem(
@@ -645,6 +709,13 @@ class _CustomDrawer extends StatelessWidget {
                       icon: Icons.shopping_cart,
                       title: 'Manage Orders',
                       route: AppRoutes.adminOrders,
+                    ),
+                  if (isAdmin)
+                    _buildDrawerItem(
+                      context,
+                      icon: Icons.account_balance_outlined,
+                      title: 'Payment Settings',
+                      route: AppRoutes.adminPaymentSettings,
                     ),
                   _buildDrawerItem(
                     context,
@@ -700,15 +771,11 @@ class _CustomDrawer extends StatelessWidget {
                       color: const Color(0xFF4F46E5).withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Center(
-                      child: Text(
-                        'v${AppInfo.version.split('.').take(2).join('.')}',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF4F46E5),
-                        ),
-                      ),
+                    // N10: icon instead of a second version label.
+                    child: const Icon(
+                      Icons.school_rounded,
+                      size: 18,
+                      color: Color(0xFF4F46E5),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -995,6 +1062,8 @@ class _StatsSection extends StatelessWidget {
   final double averageScore;
   final bool isPremium;
   final bool isAdmin;
+  final int? totalUsers;
+  final int? totalUploads;
 
   const _StatsSection({
     required this.totalPapers,
@@ -1003,6 +1072,8 @@ class _StatsSection extends StatelessWidget {
     required this.averageScore,
     required this.isPremium,
     required this.isAdmin,
+    this.totalUsers,
+    this.totalUploads,
   });
 
   @override
@@ -1039,13 +1110,13 @@ class _StatsSection extends StatelessWidget {
         {
           'icon': Icons.people,
           'label': 'Total Users',
-          'value': '--',
+          'value': totalUsers?.toString() ?? '--',
           'color': const Color(0xFF7C3AED),
         },
         {
           'icon': Icons.upload_file,
           'label': 'Uploads',
-          'value': '--',
+          'value': totalUploads?.toString() ?? '--',
           'color': const Color(0xFF059669),
         },
       ]);
