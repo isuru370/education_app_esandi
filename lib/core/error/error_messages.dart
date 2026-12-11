@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -24,6 +26,10 @@ String friendlyErrorMessage(Object? error, {String? fallback}) {
   if (error == null) return defaultMessage;
 
   if (error is AppException) return error.message;
+
+  if (error is TimeoutException) {
+    return 'The request took too long. Please check your connection and try again.';
+  }
 
   if (error is FirebaseAuthException) {
     return _authMessage(error.code) ?? defaultMessage;
@@ -110,7 +116,8 @@ String? _functionsMessage(String code, String? serverMessage) {
     case 'unauthenticated':
       return 'Your session has expired. Please log in again.';
     case 'not-found':
-      return 'The requested item was not found.';
+      // A callable function that is not deployed returns not-found.
+      return 'This service is not available right now. Please try again later.';
     case 'permission-denied':
     case 'invalid-argument':
     case 'failed-precondition':

@@ -249,6 +249,7 @@ class _LoginPageState extends State<LoginPage> {
                                         icon: Icons.lock_outline_rounded,
                                       ).copyWith(
                                         suffixIcon: IconButton(
+                                          tooltip: 'Show or hide password',
                                           onPressed: () {
                                             setState(() {
                                               _obscurePassword =

@@ -90,6 +90,42 @@ class _AdminOrdersPageState
   // CHANGE STATUS
   // ============================================================
 
+  /// N3: admin confirms the money was received.
+  Future<void> _markPaid(OrderModel order) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Mark payment as received?'),
+        content: Text(
+          'Order ${order.displayNumber} – Rs. ${order.total.toStringAsFixed(2)} '
+          '(${order.paymentMethodLabel}).',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Mark as paid'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await _datasource.updatePaymentStatus(
+        orderId: order.id,
+        paymentStatus: 'paid',
+      );
+      _showMessage('Payment marked as received');
+      _loadOrders();
+    } catch (e) {
+      _showMessage(_cleanError(e), isError: true);
+    }
+  }
+
   Future<void> _changeStatus(
     OrderModel order,
     String status,
@@ -298,6 +334,7 @@ class _AdminOrdersPageState
         itemBuilder: (context, index) {
           return _AdminOrderCard(
             order: _orders[index],
+            onMarkPaid: () => _markPaid(_orders[index]),
             onStatusChanged:
                 (status) {
               _changeStatus(
@@ -357,9 +394,12 @@ class _AdminOrderCard
   final ValueChanged<String>
       onStatusChanged;
 
+  final VoidCallback onMarkPaid;
+
   const _AdminOrderCard({
     required this.order,
     required this.onStatusChanged,
+    required this.onMarkPaid,
   });
 
   @override
@@ -532,6 +572,17 @@ class _AdminOrderCard
               ),
             ],
           ),
+
+          // N3: payment can be marked as received.
+          if (order.paymentStatus != 'paid' && order.status != 'cancelled')
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: onMarkPaid,
+                icon: const Icon(Icons.price_check, size: 18),
+                label: const Text('Mark payment as received'),
+              ),
+            ),
 
           const SizedBox(height: 14),
 

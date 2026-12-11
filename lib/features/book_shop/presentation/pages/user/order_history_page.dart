@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../data/datasources/order_remote_datasource.dart';
 import '../../../data/model/order_model.dart';
 import '../../../../../core/error/error_messages.dart';
+import '../../../../../core/services/payment_settings.dart';
 
 class OrderHistoryPage extends StatefulWidget {
   const OrderHistoryPage({super.key});
@@ -167,12 +168,73 @@ class _OrderHistoryPageState
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) {
+      builder: (sheetContext) {
         return _OrderDetailsSheet(
           order: order,
+          onCancel: order.status == 'pending'
+              ? () {
+                  Navigator.of(sheetContext).pop();
+                  _cancelOrder(order);
+                }
+              : null,
         );
       },
     );
+  }
+
+  // ============================================================
+  // CANCEL ORDER (N2)
+  // ============================================================
+
+  Future<void> _cancelOrder(OrderModel order) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cancel this order?'),
+        content: Text(
+          'Order ${order.displayNumber} will be cancelled. '
+          'This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep order'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Cancel order'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await _datasource.cancelOrder(orderId: order.id, userId: user.uid);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Order cancelled'),
+          backgroundColor: Color(0xFF16A34A),
+        ),
+      );
+      _loadOrders();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(friendlyErrorMessage(e)),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   // ============================================================
@@ -336,15 +398,19 @@ class _OrderCard extends StatelessWidget {
 
                       const SizedBox(height: 2),
 
-                      Text(
-                        _shortOrderId(
-                          order.displayNumber,
-                        ),
-                        style: const TextStyle(
-                          fontWeight:
-                              FontWeight.bold,
-                          color:
-                              Color(0xFF1E1B4B),
+                      // N10/L6: full order number (it is short now).
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '#${order.displayNumber}',
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontWeight:
+                                FontWeight.bold,
+                            color:
+                                Color(0xFF1E1B4B),
+                          ),
                         ),
                       ),
                     ],
@@ -422,13 +488,6 @@ class _OrderCard extends StatelessWidget {
     );
   }
 
-  String _shortOrderId(String id) {
-    if (id.length <= 10) {
-      return '#$id';
-    }
-
-    return '#${id.substring(0, 10)}...';
-  }
 
   String _formatStatus(String status) {
     if (status.isEmpty) {
@@ -517,8 +576,12 @@ class _OrderDetailsSheet
     extends StatelessWidget {
   final OrderModel order;
 
+  /// Set only for pending orders (N2).
+  final VoidCallback? onCancel;
+
   const _OrderDetailsSheet({
     required this.order,
+    this.onCancel,
   });
 
   @override
@@ -669,6 +732,32 @@ class _OrderDetailsSheet
               const SizedBox(height: 20),
 
               _buildDeliveryInfo(),
+
+              // N3: where to pay, while the payment is still pending.
+              if (order.paymentMethod == 'bank_transfer' &&
+                  order.paymentStatus != 'paid' &&
+                  order.status != 'cancelled') ...[
+                const SizedBox(height: 16),
+                BankDetailsCard(orderNumber: order.displayNumber),
+              ],
+
+              // N2: customers can cancel a pending order.
+              if (onCancel != null) ...[
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: OutlinedButton.icon(
+                    onPressed: onCancel,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red,
+                      side: const BorderSide(color: Colors.red),
+                    ),
+                    icon: const Icon(Icons.cancel_outlined),
+                    label: const Text('Cancel order'),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

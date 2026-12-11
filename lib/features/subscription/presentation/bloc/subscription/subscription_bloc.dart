@@ -100,7 +100,24 @@ class SubscriptionBloc extends Bloc<SubscriptionEvent, SubscriptionState> {
     _awaitingRestore = true;
     emit(SubscriptionLoading());
     try {
-      await restoreSubscriptionUseCase();
+      // M13: on devices without Google Play Billing, restore never
+      // answers – say so right away.
+      final available = await InAppPurchase.instance.isAvailable().timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => false,
+      );
+      if (!available) {
+        _awaitingRestore = false;
+        emit(
+          const SubscriptionInfo(
+            'Google Play Billing is not available on this device, '
+            'so purchases cannot be restored here.',
+          ),
+        );
+        return;
+      }
+
+      await restoreSubscriptionUseCase().timeout(const Duration(seconds: 15));
       // M13: Play only calls back when something was restored. If nothing
       // arrives, tell the user instead of doing nothing.
       await Future<void>.delayed(const Duration(seconds: 4));
@@ -116,7 +133,9 @@ class SubscriptionBloc extends Bloc<SubscriptionEvent, SubscriptionState> {
       _awaitingRestore = false;
       emit(
         SubscriptionFailure(
-          friendlyErrorMessage(e, fallback: 'Could not restore purchases.'),
+          e is TimeoutException
+              ? 'Google Play did not answer. Please try again later.'
+              : friendlyErrorMessage(e, fallback: 'Could not restore purchases.'),
         ),
       );
     }

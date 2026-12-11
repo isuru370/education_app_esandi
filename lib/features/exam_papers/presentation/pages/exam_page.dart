@@ -54,6 +54,9 @@ class _ExamPageState extends State<ExamPage> {
   bool _warned5 = false;
   bool _warned1 = false;
 
+  /// N5: time-up auto-submit must start only once.
+  bool _autoSubmitStarted = false;
+
   bool get _hasTimer => widget.paper.durationMinutes > 0;
 
   @override
@@ -128,6 +131,9 @@ class _ExamPageState extends State<ExamPage> {
 
     _deadline = startedAt.add(Duration(minutes: widget.paper.durationMinutes));
     _tick();
+    // N5: if time was already over, _tick() has started the auto-submit –
+    // don't start a periodic timer that would submit a second time.
+    if (_autoSubmitStarted) return;
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
 
@@ -155,7 +161,8 @@ class _ExamPageState extends State<ExamPage> {
       _showInfo('1 minute left! The exam will be submitted automatically.');
     }
 
-    if (remaining <= Duration.zero) {
+    if (remaining <= Duration.zero && !_autoSubmitStarted) {
+      _autoSubmitStarted = true;
       _timer?.cancel();
       _submitExam(autoSubmit: true);
     }

@@ -23,6 +23,9 @@ class _AdminManagePlansPageState extends State<AdminManagePlansPage> {
 
   bool _loading = true;
   bool _working = false;
+
+  /// N9: shown under the email field.
+  String? _emailError;
   List<Map<String, dynamic>> _premiumUsers = [];
 
   @override
@@ -62,10 +65,17 @@ class _AdminManagePlansPageState extends State<AdminManagePlansPage> {
   Future<void> _setPremiumByEmail(bool premium) async {
     final email = _emailController.text.trim();
     if (email.isEmpty || !email.contains('@')) {
-      _toast('Enter a valid email', error: true);
+      setState(() {
+        _emailError = email.isEmpty
+            ? 'Enter a user email'
+            : 'Enter a valid email address';
+      });
       return;
     }
-    setState(() => _working = true);
+    setState(() {
+      _emailError = null;
+      _working = true;
+    });
     try {
       final snapshot = await _firestore
           .collection('users')
@@ -73,7 +83,9 @@ class _AdminManagePlansPageState extends State<AdminManagePlansPage> {
           .limit(1)
           .get();
       if (snapshot.docs.isEmpty) {
-        _toast('No user found with this email', error: true);
+        if (mounted) {
+          setState(() => _emailError = 'No user found with this email');
+        }
       } else {
         await _setPremium(snapshot.docs.first.id, premium);
         _emailController.clear();
@@ -161,9 +173,15 @@ class _AdminManagePlansPageState extends State<AdminManagePlansPage> {
                     TextField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
+                      onChanged: (_) {
+                        if (_emailError != null) {
+                          setState(() => _emailError = null);
+                        }
+                      },
+                      decoration: InputDecoration(
                         labelText: 'User email',
-                        border: OutlineInputBorder(),
+                        border: const OutlineInputBorder(),
+                        errorText: _emailError,
                       ),
                     ),
                     const SizedBox(height: 12),
